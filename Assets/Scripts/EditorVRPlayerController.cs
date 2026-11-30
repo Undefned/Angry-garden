@@ -37,23 +37,11 @@ public sealed class EditorVRPlayerController : MonoBehaviour
         if (mouse == null || keyboard == null)
             return;
 
-        if (mouse.rightButton.wasPressedThisFrame)
-            Cursor.lockState = CursorLockMode.Locked;
-        if (keyboard.escapeKey.wasPressedThisFrame || mouse.rightButton.wasReleasedThisFrame)
-            Cursor.lockState = CursorLockMode.None;
-
-        if (mouse.rightButton.isPressed)
-        {
-            var delta = mouse.delta.ReadValue();
-            transform.Rotate(Vector3.up, delta.x * lookSensitivity * 0.02f, Space.World);
-            pitch = Mathf.Clamp(pitch - delta.y * lookSensitivity * 0.02f, -80f, 80f);
-            head.localRotation = Quaternion.Euler(pitch, 0f, 0f);
-        }
-
         var x = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
         var z = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);
         // Follow the player's view direction, including mouse-look in the desktop simulator,
         // while keeping locomotion horizontal so looking up does not move the player upward.
+        // XR Device Simulator owns HMD/controller rotation. Do not compete with it using mouse input.
         var forward = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
         var right = Vector3.ProjectOnPlane(head.right, Vector3.up).normalized;
         var movement = (right * x + forward * z).normalized;

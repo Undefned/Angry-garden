@@ -37,7 +37,9 @@ public sealed class GreenhouseGameManager : MonoBehaviour
 
     private void Update()
     {
-        if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
+        // Escape is reserved for XR Device Simulator (Stop Manipulation).
+        // F1 toggles the desktop pause menu without breaking simulator controller rotation.
+        if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.f1Key.wasPressedThisFrame)
         {
             if (running) TogglePause();
             else if (paused) ResumeGame();
@@ -83,6 +85,7 @@ public sealed class GreenhouseGameManager : MonoBehaviour
         paused = false;
         Time.timeScale = 1f;
         if (timerText != null) timerText.gameObject.SetActive(true);
+        Debug.Log($"[GameFlow] HUD timer bound: {(timerText != null ? timerText.name : "NULL")}, active={(timerText != null && timerText.gameObject.activeSelf)}.");
         foreach (var plant in plants)
         {
             if (plant == null) continue;

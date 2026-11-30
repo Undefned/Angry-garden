@@ -17,7 +17,7 @@ public static class CreateGrabTest
         if (camera == null)
             throw new System.Exception("В XR Origin не найдена Main Camera");
 
-        var manager = Object.FindFirstObjectByType<XRInteractionManager>();
+        var manager = Object.FindAnyObjectByType<XRInteractionManager>();
         if (manager == null)
         {
             var managerObject = new GameObject("XR Interaction Manager");

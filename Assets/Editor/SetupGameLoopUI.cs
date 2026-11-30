@@ -38,7 +38,8 @@ public static class SetupGameLoopUI
         var sun = FindDirectionalLight();
         var weatherData = new SerializedObject(weather);
         weatherData.FindProperty("sun").objectReferenceValue = sun;
-        weatherData.FindProperty("skyMaterial").objectReferenceValue = RenderSettings.skybox;
+        var skybox = EnsureStylizedSkybox();
+        weatherData.FindProperty("skyMaterial").objectReferenceValue = skybox;
         weatherData.ApplyModifiedPropertiesWithoutUndo();
         CreateRain(weatherObject.transform);
 
@@ -65,16 +66,16 @@ public static class SetupGameLoopUI
         var menu = CreatePanel(canvas.transform, "Main Menu", new Color(0.012f, 0.035f, 0.055f, 0.97f));
         menu.GetComponent<RectTransform>().sizeDelta = new Vector2(1100, 760);
         CreateRect(menu.transform, "Top Accent", new Vector2(0, 288), new Vector2(900, 5), new Color(0.18f, 0.92f, 0.82f));
-        CreateText(menu.transform, "Edition", "NIGHT SHIFT  /  GREENHOUSE 07", 16, new Vector2(0, 255), new Vector2(820, 28), new Color(0.3f, 0.82f, 0.76f));
-        CreateText(menu.transform, "Title", "ANGRY GARDEN", 54, new Vector2(0, 300), new Vector2(820, 100), Color.white);
-        CreateText(menu.transform, "Description", "Удерживай три растения во время ночного шторма", 24, new Vector2(0, 235), new Vector2(820, 55), new Color(0.66f, 0.79f, 0.82f));
-        CreateButton(menu.transform, "ЛЁГКАЯ", new Vector2(-250, 80), manager.SelectEasy);
-        CreateButton(menu.transform, "СРЕДНЯЯ", new Vector2(0, 80), manager.SelectNormal);
-        CreateButton(menu.transform, "ТЯЖЁЛАЯ", new Vector2(250, 80), manager.SelectHard);
-        var difficultyText = CreateText(menu.transform, "Difficulty", "СЛОЖНОСТЬ: СРЕДНЯЯ", 22, new Vector2(0, 150), new Vector2(780, 40), Color.white);
-        CreateButton(menu.transform, "НАЧАТЬ СМЕНУ", new Vector2(0, -20), manager.StartGame, new Vector2(400, 80));
+        CreateText(menu.transform, "Edition", "NIGHT SHIFT  /  GREENHOUSE 07", 16, new Vector2(0, 350), new Vector2(820, 28), new Color(0.3f, 0.82f, 0.76f));
+        CreateText(menu.transform, "Title", "ANGRY GARDEN", 54, new Vector2(0, 275), new Vector2(820, 100), Color.white);
+        CreateText(menu.transform, "Description", "Удерживай три растения во время ночного шторма", 24, new Vector2(0, 210), new Vector2(820, 55), new Color(0.66f, 0.79f, 0.82f));
+        CreateButton(menu.transform, "ЛЁГКАЯ", new Vector2(-250, 105), manager.SelectEasy);
+        CreateButton(menu.transform, "СРЕДНЯЯ", new Vector2(0, 105), manager.SelectNormal);
+        CreateButton(menu.transform, "ТЯЖЁЛАЯ", new Vector2(250, 105), manager.SelectHard);
+        var difficultyText = CreateText(menu.transform, "Difficulty", "СЛОЖНОСТЬ: СРЕДНЯЯ", 22, new Vector2(0, 165), new Vector2(780, 40), Color.white);
+        CreateButton(menu.transform, "НАЧАТЬ СМЕНУ", new Vector2(0, 5), manager.StartGame, new Vector2(400, 80));
         CreateButton(menu.transform, "НАСТРОЙКИ / ОТЛАДКА", new Vector2(0, -245), manager.OpenDebugSettings, new Vector2(370, 60));
-        CreateText(menu.transform, "Controls", "Корм — бросить в пасть · Полив — направить шланг · Цветок — пульт", 18, new Vector2(0, -115), new Vector2(820, 45), new Color(0.65f, 0.9f, 0.9f));
+        CreateText(menu.transform, "Controls", "Корм — бросить в пасть · Полив — направить шланг · Цветок — пульт", 18, new Vector2(0, -95), new Vector2(820, 45), new Color(0.65f, 0.9f, 0.9f));
 
         var hud = CreatePanel(canvas.transform, "Shift HUD", new Color(0.015f, 0.04f, 0.05f, 0.88f));
         hud.GetComponent<RectTransform>().sizeDelta = new Vector2(1100, 760);
@@ -142,6 +143,12 @@ public static class SetupGameLoopUI
         }
         CreateDebugToggle(debug.transform, "Ангар / геометрия", GameObject.Find("vr"), new Vector2(-190, 35 - 65 * debugItem++));
         CreateDebugToggle(debug.transform, "Тестовый куб корма", GameObject.Find("Grab Test Cube"), new Vector2(-190, 35 - 65 * debugItem++));
+        var stressToggle = CreateDebugActionToggle(debug.transform, "СТРЕСС РАСТЕНИЙ (ВКЛ/ВЫКЛ)", new Vector2(-190, 35 - 65 * debugItem++));
+        var stressRelay = stressToggle.GetComponent<DebugObjectSwitch>();
+        stressRelay.SetPlants(Object.FindObjectsByType<PlantStress>());
+        var stressToggleControl = stressToggle.GetComponent<Toggle>();
+        UnityEventTools.AddPersistentListener(stressToggleControl.onValueChanged, stressRelay.SetStressEnabled);
+        stressToggleControl.isOn = true;
         CreateButton(debug.transform, "НАЗАД", new Vector2(0, -295), manager.CloseDebugSettings, new Vector2(280, 62));
         CreateText(menu.transform, "RoundLength", "СМЕНА ДЛИТСЯ 05:00", 18, new Vector2(0, -175), new Vector2(500, 40), new Color(0.45f, 0.95f, 0.9f));
 
@@ -175,6 +182,21 @@ public static class SetupGameLoopUI
     private static void CreateDebugToggle(Transform parent, string label, GameObject target, Vector2 position)
     {
         if (target == null) return;
+        var toggleObject = CreateDebugActionToggle(parent, label, position);
+        var toggle = toggleObject.GetComponent<Toggle>();
+        var relay = toggleObject.GetComponent<DebugObjectSwitch>();
+        var relayData = new SerializedObject(relay);
+        relayData.FindProperty("target").objectReferenceValue = target;
+        relayData.ApplyModifiedPropertiesWithoutUndo();
+        toggle.isOn = target != null && target.activeSelf;
+        if (target != null)
+            UnityEventTools.AddPersistentListener(toggle.onValueChanged, relay.SetActive);
+        else
+            Debug.LogWarning($"[DebugSettings] Object '{label}' not found; toggle disabled.");
+    }
+
+    private static GameObject CreateDebugActionToggle(Transform parent, string label, Vector2 position)
+    {
         var toggleObject = new GameObject(label, typeof(RectTransform), typeof(Toggle));
         toggleObject.transform.SetParent(parent, false);
         var rect = toggleObject.GetComponent<RectTransform>();
@@ -185,13 +207,10 @@ public static class SetupGameLoopUI
         var check = CreateRect(background.transform, "Check", Vector2.zero, new Vector2(22, 22), new Color(0.2f, 0.95f, 0.75f));
         toggle.targetGraphic = background.GetComponent<Image>();
         toggle.graphic = check.GetComponent<Image>();
-        toggle.isOn = target.activeSelf;
-        var relay = toggleObject.AddComponent<DebugObjectSwitch>();
-        var relayData = new SerializedObject(relay);
-        relayData.FindProperty("target").objectReferenceValue = target;
-        relayData.ApplyModifiedPropertiesWithoutUndo();
-        UnityEventTools.AddPersistentListener(toggle.onValueChanged, relay.SetActive);
+        toggle.isOn = true;
+        Undo.AddComponent<DebugObjectSwitch>(toggleObject);
         CreateText(toggleObject.transform, "Label", label, 22, new Vector2(15, 0), new Vector2(480, 45), Color.white);
+        return toggleObject;
     }
 
     private static void CreateWaterCareZone(Transform spawner)
@@ -291,6 +310,33 @@ public static class SetupGameLoopUI
         return null;
     }
 
+    private static Material EnsureStylizedSkybox()
+    {
+        var shader = Shader.Find("Skybox/Procedural");
+        if (shader == null)
+        {
+            Debug.LogWarning("[Weather] Procedural skybox shader unavailable; keeping current skybox.");
+            return RenderSettings.skybox;
+        }
+
+        const string path = "Assets/Settings/GreenhouseSkybox.mat";
+        var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (material == null)
+        {
+            material = new Material(shader) { name = "Greenhouse Skybox" };
+            AssetDatabase.CreateAsset(material, path);
+        }
+
+        material.SetColor("_SkyTint", new Color(0.68f, 0.76f, 0.86f));
+        material.SetColor("_GroundColor", new Color(0.16f, 0.20f, 0.24f));
+        material.SetFloat("_Exposure", 1.0f);
+        material.SetFloat("_AtmosphereThickness", 1.15f);
+        RenderSettings.skybox = material;
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Skybox;
+        RenderSettings.ambientIntensity = 1f;
+        return material;
+    }
+
     private static void CreateRain(Transform parent)
     {
         var rainObject = new GameObject("Rain", typeof(ParticleSystem));
@@ -305,6 +351,7 @@ public static class SetupGameLoopUI
         main.startSpeed = 12f;
         main.startSize = 0.018f;
         main.startColor = new Color(0.55f, 0.72f, 0.95f, 0.65f);
+        main.startRotation3D = true;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         var emission = system.emission;
         emission.rateOverTime = 0f;
@@ -319,6 +366,7 @@ public static class SetupGameLoopUI
         var renderer = rainObject.GetComponent<ParticleSystemRenderer>();
         renderer.renderMode = ParticleSystemRenderMode.Stretch;
         renderer.lengthScale = 4f;
+        renderer.sortingFudge = 1f;
         var weatherObject = GameObject.Find("Weather System");
         var data = new SerializedObject(weatherObject.GetComponent<GreenhouseWeather>());
         data.FindProperty("rain").objectReferenceValue = system;
@@ -357,7 +405,7 @@ public static class SetupGameLoopUI
 
     private static EventSystem EnsureEventSystem()
     {
-        var eventSystem = Object.FindFirstObjectByType<EventSystem>();
+        var eventSystem = Object.FindAnyObjectByType<EventSystem>();
         if (eventSystem == null)
         {
             var eventSystemObject = new GameObject("EventSystem", typeof(EventSystem));

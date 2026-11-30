@@ -22,6 +22,7 @@ public sealed class PlantStress : MonoBehaviour
     public float Stress => stress;
     public PlantCareType CareType => careType;
     public bool IsGameRunning { get; set; }
+    public bool StressEnabled { get; private set; } = true;
     public System.Action<PlantStress> ReachedCriticalStress;
 
     private void Awake()
@@ -31,7 +32,7 @@ public sealed class PlantStress : MonoBehaviour
 
     private void Update()
     {
-        if (!IsGameRunning) return;
+        if (!IsGameRunning || !StressEnabled) return;
         stress = Mathf.Clamp(stress + increasePerSecond * Time.deltaTime, 0f, 100f);
         UpdateIndicator();
         if (stress >= 100f) ReachedCriticalStress?.Invoke(this);
@@ -59,6 +60,12 @@ public sealed class PlantStress : MonoBehaviour
 
     public void ResetStress(float value) { stress = Mathf.Clamp(value, 0f, 100f); UpdateIndicator(); }
     public void SetStressRate(float value) { increasePerSecond = value; }
+    public void SetStressEnabled(bool enabled)
+    {
+        StressEnabled = enabled;
+        if (enabled && stress >= 100f) stress = 95f;
+        Debug.Log($"[PlantStress] Stress {(enabled ? "enabled" : "disabled")} for {name}.");
+    }
 
     private void UpdateIndicator()
     {

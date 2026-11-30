@@ -57,7 +57,7 @@ public static class SetupVRScene
         }
 
         // The authored environment already contains the original camera; keep a single active listener.
-        foreach (var listener in Object.FindObjectsByType<AudioListener>(FindObjectsSortMode.None))
+        foreach (var listener in Object.FindObjectsByType<AudioListener>())
             if (listener.gameObject != origin.GetComponentInChildren<Camera>(true)?.gameObject)
                 listener.enabled = false;
 
