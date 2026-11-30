@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
+using UnityEngine.XR;
 
 /// <summary>Mouse fallback for testing the world-space menu in Editor without an XR pointer.</summary>
 public sealed class EditorWorldMenuMouse : MonoBehaviour

@@ -8,18 +8,27 @@ public sealed class GreenhouseGameManager : MonoBehaviour
     [SerializeField] private PlantStress[] plants;
     [SerializeField] private GameObject menuPanel;
     [SerializeField] private GameObject resultPanel;
-    [SerializeField] private TMPro.TMP_Text timerText;
-    [SerializeField] private TMPro.TMP_Text resultText;
+    [SerializeField] private GameObject pausePanel;
+    [SerializeField] private GameObject hudPanel;
+    [SerializeField] private UnityEngine.UI.Text timerText;
+    [SerializeField] private UnityEngine.UI.Text resultText;
+    [SerializeField] private UnityEngine.UI.Text[] plantStatusTexts;
+    [SerializeField] private GreenhouseWeather weather;
+    [SerializeField] private GameObject debugSettingsPanel;
+    [SerializeField] private UnityEngine.UI.Text difficultyLabel;
     [SerializeField] private float roundDuration = 300f;
 
     private float remaining;
     private GameDifficulty difficulty = GameDifficulty.Normal;
     private bool running;
+    private bool paused;
+    private int lastLoggedSecond = -1;
 
     private void Awake()
     {
+        if (timerText != null) timerText.gameObject.SetActive(false);
         if (plants == null || plants.Length == 0)
-            plants = FindObjectsByType<PlantStress>(FindObjectsSortMode.None);
+            plants = FindObjectsByType<PlantStress>();
         foreach (var plant in plants)
             if (plant != null) plant.ReachedCriticalStress += OnPlantFailed;
         Debug.Log($"[GameFlow] Ready. Plants found: {plants.Length}. World menu is waiting for Start.");
@@ -28,16 +37,29 @@ public sealed class GreenhouseGameManager : MonoBehaviour
 
     private void Update()
     {
+        if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
+        {
+            if (running) TogglePause();
+            else if (paused) ResumeGame();
+        }
         if (!running) return;
         remaining -= Time.deltaTime;
         if (timerText != null) timerText.text = FormatTime(remaining);
-        if (remaining <= 0f) Finish(true, "ПОБЕДА\nТы пережил(а) шторм!");
+        var second = Mathf.CeilToInt(remaining);
+        if (second != lastLoggedSecond)
+        {
+            lastLoggedSecond = second;
+            Debug.Log($"[GameFlow] Time remaining: {FormatTime(remaining)}");
+        }
+        UpdatePlantStatus();
+        if (remaining <= 0f) FinishVictory();
     }
 
     public void SetDifficulty(int value)
     {
         difficulty = (GameDifficulty)Mathf.Clamp(value, 0, 2);
         ApplyDifficulty();
+        if (difficultyLabel != null) difficultyLabel.text = $"СЛОЖНОСТЬ: {DifficultyName(difficulty)}";
         Debug.Log($"[GameFlow] Difficulty selected: {difficulty}.");
     }
 
@@ -47,14 +69,28 @@ public sealed class GreenhouseGameManager : MonoBehaviour
 
     public void StartGame()
     {
+        Time.timeScale = 1f;
+        paused = false;
         ApplyDifficulty();
         remaining = roundDuration;
+        lastLoggedSecond = -1;
+        if (weather != null) weather.ResetWeather();
         running = true;
         if (menuPanel != null) menuPanel.SetActive(false);
         if (resultPanel != null) resultPanel.SetActive(false);
+        if (pausePanel != null) pausePanel.SetActive(false);
+        if (hudPanel != null) hudPanel.SetActive(true);
+        paused = false;
+        Time.timeScale = 1f;
         if (timerText != null) timerText.gameObject.SetActive(true);
         foreach (var plant in plants)
-            if (plant != null) plant.IsGameRunning = true;
+        {
+            if (plant == null) continue;
+            plant.ResetStress(50f);
+            plant.IsGameRunning = true;
+        }
+        if (weather != null) weather.BeginStorm(roundDuration);
+        UpdatePlantStatus();
         Debug.Log($"[GameFlow] Round started. Difficulty={difficulty}, duration={roundDuration:0}s.");
     }
 
@@ -72,14 +108,67 @@ public sealed class GreenhouseGameManager : MonoBehaviour
     public void ShowMenu()
     {
         running = false;
+        paused = false;
+        Time.timeScale = 1f;
         if (menuPanel != null) menuPanel.SetActive(true);
+        if (debugSettingsPanel != null) debugSettingsPanel.SetActive(false);
         if (resultPanel != null) resultPanel.SetActive(false);
+        if (pausePanel != null) pausePanel.SetActive(false);
+        if (hudPanel != null) hudPanel.SetActive(false);
         if (timerText != null) timerText.gameObject.SetActive(false);
+        if (weather != null) weather.ResetWeather();
         foreach (var plant in plants)
             if (plant != null) plant.IsGameRunning = false;
     }
 
-    public void QuitGame() => Application.Quit();
+    public void TogglePause()
+    {
+        if (!running) return;
+        paused = !paused;
+        Time.timeScale = paused ? 0f : 1f;
+        if (pausePanel != null) pausePanel.SetActive(paused);
+        Debug.Log($"[GameFlow] {(paused ? "Paused" : "Resumed")}.");
+    }
+
+    public void ResumeGame()
+    {
+        if (!paused) return;
+        paused = false;
+        Time.timeScale = 1f;
+        if (pausePanel != null) pausePanel.SetActive(false);
+        Debug.Log("[GameFlow] Resumed.");
+    }
+
+    public void QuitGame()
+    {
+        Debug.Log("[GameFlow] Quit requested.");
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
+    }
+
+    public void OpenDebugSettings()
+    {
+        if (debugSettingsPanel != null) debugSettingsPanel.SetActive(true);
+        if (menuPanel != null) menuPanel.SetActive(false);
+        Debug.Log("[GameFlow] Developer settings opened.");
+    }
+
+    public void CloseDebugSettings()
+    {
+        if (debugSettingsPanel != null) debugSettingsPanel.SetActive(false);
+        if (menuPanel != null) menuPanel.SetActive(true);
+        Debug.Log("[GameFlow] Developer settings closed.");
+    }
+
+    private static string DifficultyName(GameDifficulty value) => value switch
+    {
+        GameDifficulty.Easy => "ЛЁГКАЯ",
+        GameDifficulty.Normal => "СРЕДНЯЯ",
+        _ => "ТЯЖЁЛАЯ"
+    };
 
     private void ApplyDifficulty()
     {
@@ -88,7 +177,27 @@ public sealed class GreenhouseGameManager : MonoBehaviour
             if (plant != null) plant.SetStressRate(rate);
     }
 
+    private void UpdatePlantStatus()
+    {
+        if (plantStatusTexts == null) return;
+        for (var i = 0; i < plantStatusTexts.Length; i++)
+        {
+            var label = plantStatusTexts[i];
+            if (label == null) continue;
+            if (i >= plants.Length || plants[i] == null) { label.text = "—"; continue; }
+            var name = plants[i].CareType switch
+            {
+                PlantCareType.Feed => "МУХОЛОВКА",
+                PlantCareType.Water => "КУВШИНОЧНИК",
+                _ => "НЕОНОВЫЙ ЦВЕТОК"
+            };
+            label.text = $"{name}   {Mathf.RoundToInt(plants[i].Stress)}%";
+        }
+    }
+
     private void OnPlantFailed(PlantStress plant) => Finish(false, "ПОРАЖЕНИЕ\nРастение не пережило шторм.");
+
+    public void FinishVictory() => Finish(true, "ПОБЕДА\nТы пережил(а) шторм!");
 
     private void Finish(bool won, string message)
     {
@@ -100,7 +209,16 @@ public sealed class GreenhouseGameManager : MonoBehaviour
         if (menuPanel != null) menuPanel.SetActive(false);
         if (resultPanel != null) resultPanel.SetActive(true);
         if (timerText != null) timerText.gameObject.SetActive(false);
+        if (pausePanel != null) pausePanel.SetActive(false);
+        if (hudPanel != null) hudPanel.SetActive(false);
+        paused = false;
         Time.timeScale = 1f;
+        if (weather != null) weather.EndStorm(won);
+        if (!won)
+        {
+            var restartButton = resultPanel != null ? resultPanel.transform.Find("ПОВТОРИТЬ") : null;
+            if (restartButton != null) restartButton.gameObject.SetActive(true);
+        }
         Debug.Log($"[GameFlow] Round ended. Result={(won ? "WIN" : "LOSS")}, timeLeft={remaining:0.0}s.");
     }
 

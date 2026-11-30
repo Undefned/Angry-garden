@@ -16,9 +16,25 @@ public sealed class PlantCareZone : MonoBehaviour
             return;
 
         if (plant != null)
-            plant.ApplyCare(careType, stressReduction / 18f);
+        plant.ApplyCare(careType, stressReduction / 30f);
 
         if (careType == PlantCareType.Feed)
             Destroy(food.gameObject);
+    }
+
+    private void OnTriggerStay(Collider other)
+    {
+        if (careType != PlantCareType.Water || other.GetComponentInParent<WaterDrop>() == null || plant == null)
+            return;
+        plant.ApplyCare(PlantCareType.Water, Time.deltaTime);
+    }
+}
+
+public sealed class WaterDrop : MonoBehaviour
+{
+    private void OnCollisionEnter(Collision collision)
+    {
+        if (collision.collider.GetComponentInParent<PlantStress>() == null)
+            Destroy(gameObject, 1f);
     }
 }
