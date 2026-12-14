@@ -16,15 +16,24 @@ public sealed class DesktopLocomotionController : MonoBehaviour
     [SerializeField] private float snapTurnCooldown = 0.4f;
 
     private float lastTurnTime;
+    private bool logged;
 
     private void Update()
     {
-        if (UnityEngine.XR.XRSettings.isDeviceActive || moveProvider == null)
+        // On PC no headset is connected, so XRSettings.isDeviceActive stays false; in the Editor the
+        // device simulator (if enabled) fakes controllers through the same providers, so keep out of its way.
+        if (UnityEngine.XR.XRSettings.isDeviceActive || SimulatorActive() || moveProvider == null)
             return;
 
         var keyboard = Keyboard.current;
         if (keyboard == null)
             return;
+
+        if (!logged)
+        {
+            logged = true;
+            Debug.Log("[Locomotion] Клавиатура: WASD — ходьба, Q/E — поворот.");
+        }
 
         // Desktop walking mirrors the left stick: relative to the head direction, on the floor.
         var x = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
@@ -39,6 +48,12 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         moveProvider.leftHandMoveInput = move;
 
         SnapTurn(keyboard);
+    }
+
+    private static bool SimulatorActive()
+    {
+        var simulator = GameObject.Find("XR Device Simulator");
+        return simulator != null && simulator.activeInHierarchy;
     }
 
     private void SnapTurn(Keyboard keyboard)

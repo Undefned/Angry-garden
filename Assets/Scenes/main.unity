@@ -4403,8 +4403,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::HandVisualToggle
   leftHandVisual: {fileID: 1535276030}
   rightHandVisual: {fileID: 1690194317}
-  leftControllerVisual: {fileID: 0}
-  rightControllerVisual: {fileID: 0}
+  leftControllerVisual: {fileID: 715725937}
+  rightControllerVisual: {fileID: 2040821172}
 --- !u!114 &538021421
 MonoBehaviour:
   m_ObjectHideFlags: 0

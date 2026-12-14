@@ -178,7 +178,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
                     rainParticles.SetActive(value == "1");
                 break;
             case "start":
-                if (game != null && game.IsRunning) TogglePause();
+                if (game != null && game.IsRunning) game?.TogglePause();
                 else game?.StartRound();
                 break;
             case "reset":
