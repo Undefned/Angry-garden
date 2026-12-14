@@ -56,7 +56,7 @@ public sealed class DesktopLocomotionController : MonoBehaviour
 
         // Same snap as the right stick: rotate the rig around the head, not around the floor pivot.
         var origin = moveProvider.GetComponentInParent<Unity.XR.CoreUtils.XROrigin>();
-        var head = origin != null && origin.Camera != null ? origin.Camera : camera;
+        var head = origin != null && origin.Camera != null ? origin.Camera.transform : camera;
         var pivot = new Vector3(head.position.x, transform.position.y, head.position.z);
         transform.RotateAround(pivot, Vector3.up, snapTurnProvider.turnAmount * Mathf.Sign(turn));
         lastTurnTime = Time.time;

@@ -1,27 +1,26 @@
 using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
 
 /// <summary>
-/// One-off editor step: adds the hand-tracking rig to the existing player.
+/// Adds the hand-tracking visuals to the existing player in the open scene.
 /// The hands are visible only while the headset reports hand tracking; controllers stay usable.
 /// Nothing else in the scene is rebuilt.
 /// </summary>
 public static class AddHandsRig
 {
-    private const string ScenePath = "Assets/Scenes/main.unity";
     private const string RigName = "XR Origin (XR Rig)";
     private const string LeftHandPrefab = "Assets/Samples/XR Interaction Toolkit/3.5.1/Hands Interaction Demo/Prefabs/LeftHandQuestVisual.prefab";
     private const string RightHandPrefab = "Assets/Samples/XR Interaction Toolkit/3.5.1/Hands Interaction Demo/Prefabs/RightHandQuestVisual.prefab";
+    private const string HandMaterial = "Assets/Samples/XR Hands/1.8.1/HandVisualizer/Materials/HandsDefaultMaterial.mat";
+
     public static void Run()
     {
         if (EditorApplication.isPlaying)
             throw new System.Exception("Сначала останови Play Mode.");
 
-        var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
         var rig = GameObject.Find(RigName);
         if (rig == null)
-            throw new System.Exception($"В main не найден '{RigName}'.");
+            throw new System.Exception($"В сцене не найден '{RigName}'.");
         var camera = rig.GetComponentInChildren<Camera>(true);
         if (camera == null)
             throw new System.Exception("У rig нет камеры.");
@@ -49,11 +48,10 @@ public static class AddHandsRig
         serialized.FindProperty("rightControllerVisual").objectReferenceValue = FindControllerVisual(rig.transform, "Right Controller");
         serialized.ApplyModifiedPropertiesWithoutUndo();
 
-        EditorSceneManager.MarkSceneDirty(scene);
-        EditorSceneManager.SaveScene(scene);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(rig.scene);
+        UnityEditor.SceneManagement.EditorSceneManager.SaveScene(rig.scene);
         AssetDatabase.SaveAssets();
-        Debug.Log("[Hands] Руки добавлены. Они видны, только когда шлем передаёт hand tracking; " +
-                  "для этого в OpenXR включён Hand Tracking (Meta Quest Support).");
+        Debug.Log("[Hands] Руки добавлены. Они видны, только когда шлем передаёт hand tracking.");
     }
 
     private static GameObject EnsureHand(Transform parent, string name, string prefabPath)
@@ -73,11 +71,11 @@ public static class AddHandsRig
         hand.transform.localRotation = Quaternion.identity;
         hand.transform.localScale = Vector3.one;
 
-        // The sample uses the URP hand shader; plain Lit is safer in this project's pipeline.
-        var lit = AssetDatabase.LoadAssetAtPath<Material>("Assets/Samples/XR Hands/1.8.1/HandVisualizer/Materials/HandsDefaultMaterial.mat");
-        if (lit != null)
+        // The sample uses the URP hand shader; a plain material is safer in this project's pipeline.
+        var material = AssetDatabase.LoadAssetAtPath<Material>(HandMaterial);
+        if (material != null)
             foreach (var renderer in hand.GetComponentsInChildren<Renderer>(true))
-                renderer.sharedMaterial = lit;
+                renderer.sharedMaterial = material;
 
         return hand;
     }
@@ -101,5 +99,4 @@ public static class AddHandsRig
 
         return null;
     }
-    public static bool RunValidate() => !EditorApplication.isPlaying;
 }

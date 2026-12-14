@@ -36,5 +36,6 @@ public static class AngryGardenMenu
     [MenuItem("Tools/Angry Garden/Игрок: визуальные контроллеры", true)]
     [MenuItem("Tools/Angry Garden/XR: OpenXR для ПК (Standalone)", true)]
     [MenuItem("Tools/Angry Garden/Отладка: добавить локальную консоль (localhost:8787)", true)]
+    [MenuItem("Tools/Angry Garden/Применить авто-настройку к сцене", true)]
     private static bool NotPlaying() => !EditorApplication.isPlaying;
 }
