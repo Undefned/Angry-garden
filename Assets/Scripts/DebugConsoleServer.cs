@@ -89,16 +89,26 @@ public sealed class DebugConsoleServer : MonoBehaviour
 
         if (path == "/api/state")
         {
-            Write(context, Json(cachedState));
+            context.Response.Headers["Cache-Control"] = "no-store";
+            Write(context, Json(cachedState), "application/json; charset=utf-8");
             return;
         }
 
         if (path == "/api/set")
         {
+            context.Response.Headers["Cache-Control"] = "no-store";
             var query = request.QueryString;
             foreach (var key in query.AllKeys)
                 EnqueueSet(key, query[key]);
-            Write(context, Json(cachedState));
+            Write(context, Json(cachedState), "application/json; charset=utf-8");
+            return;
+        }
+
+        if (path == "/api/start" || path == "/api/reset")
+        {
+            context.Response.Headers["Cache-Control"] = "no-store";
+            EnqueueSet(path == "/api/start" ? "start" : "reset", "1");
+            Write(context, "{\"ok\":true}", "application/json; charset=utf-8");
             return;
         }
 
@@ -108,6 +118,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
     private static void Write(HttpListenerContext context, string body, string contentType = "text/html; charset=utf-8")
     {
         var bytes = Encoding.UTF8.GetBytes(body);
+        context.Response.Headers["Cache-Control"] = "no-store";
         context.Response.ContentType = contentType;
         context.Response.ContentLength64 = bytes.Length;
         context.Response.OutputStream.Write(bytes, 0, bytes.Length);
@@ -227,8 +238,8 @@ public sealed class DebugConsoleServer : MonoBehaviour
         "</style></head><body>" +
         "<h1>Angry Garden - отладка (только локально)</h1>" +
         "<section><div class=\"row\">" +
-        "<button onclick=\"cmd('start')\">Старт / Пауза</button>" +
-        "<button onclick=\"cmd('reset')\">Сброс</button>" +
+        "<button onclick=\"fetch('/api/start',{method:'POST',cache:'no-store'}).then(refresh)\">Старт / Пауза</button>" +
+        "<button onclick=\"fetch('/api/reset',{method:'POST',cache:'no-store'}).then(refresh)\">Сброс</button>" +
         "<span id=\"status\">...</span>" +
         "</div></section>" +
         "<section>" +
@@ -245,10 +256,10 @@ public sealed class DebugConsoleServer : MonoBehaviour
         "<section><div id=\"plants\"></div></section>" +
         "<script>" +
         "const $ = id => document.getElementById(id);" +
-        "async function cmd(q){ try{ await fetch('/api/set?'+q); refresh(); }catch(e){ $('status').textContent='нет связи с игрой'; } }" +
+        "async function cmd(q){ try{ await fetch('/api/set?'+q,{cache:'no-store'}); refresh(); }catch(e){ $('status').textContent='нет связи с игрой'; } }" +
         "async function refresh(){" +
         "  try{" +
-        "    const s = await (await fetch('/api/state')).json();" +
+        "    const s = await (await fetch('/api/state',{cache:'no-store'})).json();" +
         "    $('status').textContent = s.running ? 'раунд идёт' : 'раунд не запущен';" +
         "    $('timer').value = Math.round(s.remaining);" +
         "    $('stress').checked = s.stressEnabled;" +

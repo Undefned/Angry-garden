@@ -6,7 +6,7 @@ using UnityEngine.XR.Interaction.Toolkit.Locomotion.Turning;
 /// <summary>
 /// Desktop input bridge: drives the XR rig's own locomotion providers with the keyboard, so PC
 /// testing moves the player exactly like the headset (same Move/Turn providers, same rig).
-/// Inactive while a real XR device is running.
+/// Disabled while the XR Device Simulator is active (it owns mouse/controller input) or a headset is tracked.
 /// </summary>
 [DefaultExecutionOrder(100)]
 public sealed class DesktopLocomotionController : MonoBehaviour
@@ -16,24 +16,15 @@ public sealed class DesktopLocomotionController : MonoBehaviour
     [SerializeField] private float snapTurnCooldown = 0.4f;
 
     private float lastTurnTime;
-    private bool logged;
 
     private void Update()
     {
-        // On PC no headset is connected, so XRSettings.isDeviceActive stays false; in the Editor the
-        // device simulator (if enabled) fakes controllers through the same providers, so keep out of its way.
-        if (UnityEngine.XR.XRSettings.isDeviceActive || SimulatorActive() || moveProvider == null)
+        if (moveProvider == null || UnityEngine.XR.XRSettings.isDeviceActive || SimulatorActive())
             return;
 
         var keyboard = Keyboard.current;
         if (keyboard == null)
             return;
-
-        if (!logged)
-        {
-            logged = true;
-            Debug.Log("[Locomotion] Клавиатура: WASD — ходьба, Q/E — поворот.");
-        }
 
         // Desktop walking mirrors the left stick: relative to the head direction, on the floor.
         var x = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
@@ -42,7 +33,6 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         if (input.sqrMagnitude > 1f)
             input.Normalize();
 
-        // Feed the provider's own input so gravity/step handling stays identical to the headset.
         var move = moveProvider.leftHandMoveInput;
         move.manualValue = input;
         moveProvider.leftHandMoveInput = move;
@@ -69,7 +59,6 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         if (camera == null)
             return;
 
-        // Same snap as the right stick: rotate the rig around the head, not around the floor pivot.
         var origin = moveProvider.GetComponentInParent<Unity.XR.CoreUtils.XROrigin>();
         var head = origin != null && origin.Camera != null ? origin.Camera.transform : camera;
         var pivot = new Vector3(head.position.x, transform.position.y, head.position.z);

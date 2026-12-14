@@ -38,6 +38,11 @@ public static class AddHandsRig
         var left = EnsureHand(handsRoot, "Left Hand", LeftHandPrefab);
         var right = EnsureHand(handsRoot, "Right Hand", RightHandPrefab);
 
+        // Visual-only hands: the sample prefabs carry affordance providers and interactors
+        // that have no interactor on them and only spam warnings.
+        StripInteraction(left);
+        StripInteraction(right);
+
         var toggle = rig.GetComponent<HandVisualToggle>();
         if (toggle == null)
             toggle = Undo.AddComponent<HandVisualToggle>(rig);
@@ -71,7 +76,6 @@ public static class AddHandsRig
         hand.transform.localRotation = Quaternion.identity;
         hand.transform.localScale = Vector3.one;
 
-        // The sample uses the URP hand shader; a plain material is safer in this project's pipeline.
         var material = AssetDatabase.LoadAssetAtPath<Material>(HandMaterial);
         if (material != null)
             foreach (var renderer in hand.GetComponentsInChildren<Renderer>(true))
@@ -84,6 +88,24 @@ public static class AddHandsRig
     {
         var controller = FindChild(rig, controllerName);
         return controller != null ? FindChild(controller, "Controller Visual")?.gameObject : null;
+    }
+
+    private static void StripInteraction(GameObject visual)
+    {
+        foreach (var child in visual.GetComponentsInChildren<Transform>(true))
+        {
+            if (child.GetComponent<Collider>() != null)
+                Undo.DestroyObjectImmediate(child.GetComponent<Collider>());
+
+            foreach (var behaviour in child.GetComponents<MonoBehaviour>())
+            {
+                if (behaviour == null)
+                    continue;
+                var typeName = behaviour.GetType().Name;
+                if (typeName.Contains("Affordance") || behaviour is UnityEngine.XR.Interaction.Toolkit.Interactors.IInteractor)
+                    Undo.DestroyObjectImmediate(behaviour);
+            }
+        }
     }
 
     private static Transform FindChild(Transform root, string name)

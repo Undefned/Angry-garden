@@ -5,7 +5,9 @@ using UnityEngine.XR;
 using UnityEngine.XR.Management;
 
 /// <summary>
-/// Enables the OpenXR loader for Standalone (PC with headset) without rebuilding the XR settings asset.
+/// Editor-only working mode: PC has no headset, so OpenXR must not start while testing in the Editor.
+/// Otherwise XR reports an active device, the XR Device Simulator refuses to work and no controllers appear.
+/// The Standalone player build keeps OpenXR enabled, so a built game with a headset works as before.
 /// </summary>
 public static class EnableOpenXRStandalone
 {
@@ -16,28 +18,11 @@ public static class EnableOpenXRStandalone
 
         var settings = XRGeneralSettingsPerBuildTarget.XRGeneralSettingsForBuildTarget(BuildTargetGroup.Standalone);
         if (settings == null)
-            throw new System.Exception("Не найден XR General Settings для Standalone. Проверь Project Settings > XR Plug-in Management.");
+            throw new System.Exception("Не найден XR General Settings для Standalone.");
 
-        var loaders = settings.Manager.loaders;
-        var openXR = AssetDatabase.LoadAssetAtPath<XRLoader>("Assets/XR/Loaders/OpenXRLoader.asset");
-        if (openXR == null)
-            throw new System.Exception("Не найден Assets/XR/Loaders/OpenXRLoader.asset");
-
-        var changed = false;
-        if (!loaders.Contains(openXR))
-        {
-            loaders.Add(openXR);
-            changed = true;
-        }
-
-        if (changed)
-        {
-            settings.Manager.loaders = loaders;
-            EditorUtility.SetDirty(settings.Manager);
-            EditorUtility.SetDirty(settings);
-        }
-
+        settings.InitManagerOnStart = false;
+        EditorUtility.SetDirty(settings);
         AssetDatabase.SaveAssets();
-        Debug.Log($"[XR] Standalone loaders: {string.Join(", ", settings.Manager.loaders.ConvertAll(loader => loader != null ? loader.name : "null"))}");
+        Debug.Log("[XR] OpenXR выключен только в редакторе (Standalone). В сборке остаётся включённым.");
     }
 }

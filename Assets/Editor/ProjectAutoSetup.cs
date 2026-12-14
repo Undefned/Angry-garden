@@ -1,18 +1,19 @@
 using UnityEditor;
+using UnityEditor.XR.Management;
 using UnityEngine;
-using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
-using UnityEngine.XR.Interaction.Toolkit.Locomotion.Turning;
+using UnityEngine.XR.Management;
 
 /// <summary>
-/// Applies the desktop/hand-tracking setup to the open scene automatically once, after scripts compile.
-/// Marker lives in EditorPrefs so it does not touch the project files. Menu entry re-runs it on demand.
+/// Applies the desktop development setup to the project automatically once, after scripts compile.
+/// Marker lives in EditorPrefs so it does not touch the project files. No menu items: everything
+/// here is automatic and idempotent.
 /// </summary>
 [InitializeOnLoad]
 public static class ProjectAutoSetup
 {
-    private const string DoneKey = "AngryGarden.AutoSetup.v3";
+    private const string DoneKey = "AngryGarden.AutoSetup.v5";
     private const string RigName = "XR Origin (XR Rig)";
-    private const string SceneName = "main";
+    private const string SimulatorName = "XR Device Simulator";
 
     static ProjectAutoSetup()
     {
@@ -22,46 +23,37 @@ public static class ProjectAutoSetup
                 return;
             if (EditorPrefs.GetBool(DoneKey, false))
                 return;
-            if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != SceneName)
+            if (GameObject.Find(RigName) == null)
                 return;
-            Apply();
+            Run();
         };
     }
 
-    [MenuItem("Tools/Angry Garden/Применить авто-настройку к сцене", priority = 30)]
-    public static void Apply()
+    private static void Run()
     {
-        var rig = GameObject.Find(RigName);
-        if (rig == null)
+        // Editor testing must not start OpenXR: otherwise XR reports an active device, the Device
+        // Simulator refuses to work and no controllers/UI clicks appear. Player builds keep OpenXR.
+        var settings = XRGeneralSettingsPerBuildTarget.XRGeneralSettingsForBuildTarget(BuildTargetGroup.Standalone);
+        if (settings != null)
         {
-            Debug.LogWarning($"[AutoSetup] В открытой сцене нет '{RigName}' — пропущено.");
-            return;
+            settings.InitManagerOnStart = false;
+            EditorUtility.SetDirty(settings);
+            AssetDatabase.SaveAssets();
         }
 
-        // 1. Hands rig + toggle (visible only when the headset reports hand tracking).
-        AddHandsRig.Run();
+        // Default desktop controls: XR Device Simulator (Space/G/LMB, controllers, grabbing).
+        var simulator = GameObject.Find(SimulatorName);
+        if (simulator != null)
+        {
+            simulator.SetActive(true);
+            EditorUtility.SetDirty(simulator);
+        }
 
-        // 2. Localhost debug console.
+        // Hands rig (visible only when the headset reports hand tracking) + localhost console.
+        AddHandsRig.Run();
         AddDebugConsole.Run();
 
-        // 3. Desktop keyboard bridge for the same locomotion providers.
-        var move = rig.GetComponentInChildren<ContinuousMoveProvider>(true);
-        var turn = rig.GetComponentInChildren<SnapTurnProvider>(true);
-        if (move != null)
-        {
-            var bridge = rig.GetComponent<DesktopLocomotionController>();
-            if (bridge == null)
-                bridge = rig.AddComponent<DesktopLocomotionController>();
-            var serialized = new SerializedObject(bridge);
-            serialized.FindProperty("moveProvider").objectReferenceValue = move;
-            serialized.FindProperty("snapTurnProvider").objectReferenceValue = turn;
-            serialized.ApplyModifiedPropertiesWithoutUndo();
-        }
-
-        // 4. OpenXR loader for Standalone (PC with headset).
-        EnableOpenXRStandalone.Run();
-
         EditorPrefs.SetBool(DoneKey, true);
-        Debug.Log("[AutoSetup] Готово: руки, локальная консоль, ходьба на клавиатуре, OpenXR для ПК.");
+        Debug.Log("[AutoSetup] Редактор: OpenXR в Play выключен, XR Device Simulator включён, руки и консоль добавлены.");
     }
 }
