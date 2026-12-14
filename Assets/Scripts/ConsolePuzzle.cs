@@ -15,7 +15,7 @@ public sealed class ConsolePuzzle : MonoBehaviour
 
     private int calmingIndex;
     private Camera viewCamera;
-    private Collider[] hits = new Collider[8];
+    private RaycastHit[] hits = new RaycastHit[8];
 
     private void Start()
     {
@@ -42,7 +42,7 @@ public sealed class ConsolePuzzle : MonoBehaviour
         var count = Physics.RaycastNonAlloc(ray, hits, 10f);
         for (var i = 0; i < count; i++)
         {
-            var button = hits[i].GetComponentInParent<ConsoleButton>();
+            var button = hits[i].collider.GetComponentInParent<ConsoleButton>();
             if (button != null)
             {
                 Press(button);

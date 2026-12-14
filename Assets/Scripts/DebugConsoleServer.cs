@@ -38,7 +38,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
             if (plant.GetComponent<PlantStressBar>() != null) continue;
             var bar = plant.gameObject.AddComponent<PlantStressBar>();
             // The bar offset is in the plant's local space; place it slightly above the plant.
-            var serialized = new SerializedObject(bar);
+            var serialized = new UnityEditor.SerializedObject(bar);
             serialized.FindProperty("plant").objectReferenceValue = plant;
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }

@@ -1,25 +1,25 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
-using UnityEngine.XR.Interaction.Toolkit.Locomotion.Turning;
 
 /// <summary>
 /// Desktop PC controls (default in the Editor, optional in a desktop build via the browser console):
-/// WASD = left stick, mouse = look (head rotation), Q/E = snap turn, LMB = UI click (center dot).
-/// No XR controllers are used; a crosshair dot is shown in the center. Disabled in the VR controller
-/// path (DesktopInputMode off) or on a real headset.
+/// WASD = move on the floor relative to where you look, mouse = look (yaw + pitch).
+/// Moves the player directly, not through the XR providers: those stay untouched for VR controllers
+/// and cannot fight with the mouse or block movement. Disabled in the VR controller path or on a
+/// real headset.
 /// </summary>
 [DefaultExecutionOrder(100)]
 public sealed class DesktopLocomotionController : MonoBehaviour
 {
     [SerializeField] private ContinuousMoveProvider moveProvider;
-    [SerializeField] private SnapTurnProvider snapTurnProvider;
-    [SerializeField] private float snapTurnCooldown = 0.4f;
+    [SerializeField] private float moveSpeed = 2.5f;
     [SerializeField] private float lookSensitivity = 0.12f;
 
     private Transform headTransform;
     private GameObject simulator;
-    private float lastTurnTime;
+    private CharacterController characterController;
+    private float verticalSpeed;
     private float yaw;
     private float pitch;
     private bool lookInitialised;
@@ -33,9 +33,18 @@ public sealed class DesktopLocomotionController : MonoBehaviour
 
     private void Start()
     {
-        if (moveProvider == null)
-            return;
-        headTransform = moveProvider.forwardSource;
+        characterController = GetComponent<CharacterController>();
+        if (characterController == null)
+            characterController = GetComponentInChildren<CharacterController>(true);
+        headTransform = ResolveHead();
+    }
+
+    private Transform ResolveHead()
+    {
+        if (moveProvider != null && moveProvider.forwardSource != null)
+            return moveProvider.forwardSource;
+        var camera = GetComponentInChildren<Camera>(true);
+        return camera != null ? camera.transform : null;
     }
 
     private void Update()
@@ -44,10 +53,9 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         if (simulator != null && simulator.activeSelf == desktopMode)
             simulator.SetActive(!desktopMode);
 
-        if (moveProvider == null || !desktopMode)
+        if (!desktopMode || moveProvider == null)
         {
             LockCursor(false);
-            ReleaseMoveInput();
             return;
         }
 
@@ -56,7 +64,7 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         if (keyboard == null || mouse == null)
             return;
 
-        if (headTransform == null) headTransform = moveProvider.forwardSource;
+        if (headTransform == null) headTransform = ResolveHead();
         if (headTransform != null && !lookInitialised)
         {
             lookInitialised = true;
@@ -66,23 +74,45 @@ public sealed class DesktopLocomotionController : MonoBehaviour
 
         var playing = GreenhouseGameManager.Instance != null &&
                       GreenhouseGameManager.Instance.IsRunning && !GreenhouseGameManager.Instance.IsPaused;
-        // Cursor control stays neutral here: the crosshair (LMB on the dot) works while playing,
-        // the free cursor (LMB anywhere) works in menu/pause/results.
         LockCursor(playing);
 
         var x = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
-        var y = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);
-        var input = new Vector2(x, y);
+        var z = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);
+        var input = new Vector2(x, z);
         if (input.sqrMagnitude > 1f)
             input.Normalize();
 
-        var move = moveProvider.leftHandMoveInput;
-        move.manualValue = input;
-        moveProvider.leftHandMoveInput = move;
-
         if (playing)
             Look(mouse);
-        SnapTurn(keyboard);
+
+        // Movement only while playing the round. (Before the round the player only looks around; the
+        // mouse cursor is free and clicks the menu directly.)
+        if (playing && input.sqrMagnitude > 0.0001f && headTransform != null)
+        {
+            var forward = Vector3.ProjectOnPlane(headTransform.forward, Vector3.up).normalized;
+            var right = Vector3.ProjectOnPlane(headTransform.right, Vector3.up).normalized;
+            var direction = right * input.x + forward * input.y;
+            Move(direction);
+        }
+        else if (characterController != null && characterController.isGrounded && verticalSpeed < 0f)
+        {
+            verticalSpeed = -1f;
+        }
+    }
+
+    private void Move(Vector3 direction)
+    {
+        if (characterController != null)
+        {
+            if (characterController.isGrounded && verticalSpeed < 0f)
+                verticalSpeed = -1f;
+            verticalSpeed += -9.81f * Time.deltaTime;
+            characterController.Move((direction * moveSpeed + Vector3.up * verticalSpeed) * Time.deltaTime);
+        }
+        else
+        {
+            transform.position += direction * moveSpeed * Time.deltaTime;
+        }
     }
 
     private void Look(Mouse mouse)
@@ -94,23 +124,6 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         pitch = Mathf.Clamp(pitch - delta.y * lookSensitivity, -80f, 80f);
         transform.rotation = Quaternion.Euler(0f, yaw, 0f);
         headTransform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
-    }
-
-    private void SnapTurn(Keyboard keyboard)
-    {
-        if (snapTurnProvider == null || Time.time - lastTurnTime < snapTurnCooldown)
-            return;
-
-        var turn = (keyboard.eKey.isPressed ? 1f : 0f) - (keyboard.qKey.isPressed ? 1f : 0f);
-        if (turn == 0f || headTransform == null)
-            return;
-
-        var origin = moveProvider.GetComponentInParent<Unity.XR.CoreUtils.XROrigin>();
-        var head = origin != null && origin.Camera != null ? origin.Camera.transform : headTransform;
-        var pivot = new Vector3(head.position.x, transform.position.y, head.position.z);
-        transform.RotateAround(pivot, Vector3.up, snapTurnProvider.turnAmount * Mathf.Sign(turn));
-        yaw = transform.eulerAngles.y;
-        lastTurnTime = Time.time;
     }
 
     private void LockCursor(bool locked)
@@ -130,17 +143,5 @@ public sealed class DesktopLocomotionController : MonoBehaviour
     private void OnDisable()
     {
         LockCursor(false);
-        ReleaseMoveInput();
-    }
-
-    private void ReleaseMoveInput()
-    {
-        if (moveProvider == null)
-            return;
-        var move = moveProvider.leftHandMoveInput;
-        if (move.manualValue == Vector2.zero)
-            return;
-        move.manualValue = Vector2.zero;
-        moveProvider.leftHandMoveInput = move;
     }
 }

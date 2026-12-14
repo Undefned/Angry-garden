@@ -22,21 +22,21 @@ public sealed class DesktopCrosshair : MonoBehaviour
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 5000;
 
+            // AddComponent<Image>() gives the GameObject a RectTransform (CanvasRenderer + Graphic
+            // require it), so the dot is created directly as Image instead of a bare GameObject.
             var dotObject = new GameObject("Dot");
-            var dotTransform = dotObject.GetComponent<RectTransform>();
-            dotTransform.SetParent(canvasObject.transform, false);
-            dotTransform.anchorMin = dotTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            dotTransform.anchoredPosition = Vector2.zero;
-            dotTransform.sizeDelta = new Vector2(size, size);
             dot = dotObject.AddComponent<Image>();
             dot.raycastTarget = false;
-            root = dotTransform;
+            root = dot.rectTransform;
+            root.SetParent(canvasObject.transform, false);
+            root.anchorMin = root.anchorMax = new Vector2(0.5f, 0.5f);
+            root.anchoredPosition = Vector2.zero;
+            root.sizeDelta = new Vector2(size, size);
         }
         else
         {
             root = dot.rectTransform;
         }
-
         dot.color = color;
         dot.enabled = false;
     }
