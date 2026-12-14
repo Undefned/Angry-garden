@@ -12,30 +12,31 @@ public static class SetupVRScene
         var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
 
         var templateRig = GameObject.Find("Complete XR Origin Set Up Hands Variant");
-        var origin = GameObject.Find("XR Origin Hands (XR Rig)");
-        if (origin == null)
-        {
-            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Samples/XR Interaction Toolkit/3.5.1/Hands Interaction Demo/Prefabs/XR Origin Hands (XR Rig).prefab");
-            if (prefab == null) throw new System.Exception("Не найден XR Origin prefab");
-            origin = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
-            origin.name = "XR Origin Hands (XR Rig)";
-            origin.transform.position = new Vector3(0f, 0f, 0f);
-        }
-        // Use the former hands-rig spawn point, which is inside the greenhouse.
-        origin.transform.position = new Vector3(-1.105f, 0f, -1.76f);
+        var handsRig = GameObject.Find("XR Origin Hands (XR Rig)");
+        if (handsRig != null)
+            handsRig.SetActive(false);
         if (templateRig != null)
             templateRig.SetActive(false);
 
-        var oldRig = GameObject.Find("XR Origin (XR Rig)");
-        if (oldRig != null && oldRig != origin)
-            oldRig.SetActive(false);
-        var desktopController = origin.GetComponent<EditorVRPlayerController>();
-        if (desktopController == null)
-            desktopController = Undo.AddComponent<EditorVRPlayerController>(origin);
-        var head = origin.GetComponentInChildren<Camera>(true);
-        var controllerObject = new SerializedObject(desktopController);
-        controllerObject.FindProperty("head").objectReferenceValue = head != null ? head.transform : null;
-        controllerObject.ApplyModifiedPropertiesWithoutUndo();
+        var origin = GameObject.Find("XR Origin (XR Rig)");
+        if (origin == null)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Samples/XR Interaction Toolkit/3.5.1/Starter Assets/Prefabs/XR Origin (XR Rig).prefab");
+            if (prefab == null) throw new System.Exception("Не найден XR Origin prefab");
+            origin = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+            origin.name = "XR Origin (XR Rig)";
+        }
+        origin.SetActive(true);
+        // Use the former hands-rig spawn point, which is inside the greenhouse.
+        origin.transform.position = new Vector3(-1.105f, 0f, -1.76f);
+
+        var originComponent = origin.GetComponent<Unity.XR.CoreUtils.XROrigin>();
+        if (originComponent != null)
+        {
+            originComponent.CameraYOffset = 1.65f;
+            if (originComponent.CameraFloorOffsetObject != null)
+                originComponent.CameraFloorOffsetObject.transform.localPosition = Vector3.up * 1.65f;
+        }
         var characterController = origin.GetComponent<CharacterController>();
         if (characterController != null)
         {
@@ -44,6 +45,14 @@ public static class SetupVRScene
             characterController.radius = 0.25f;
             characterController.stepOffset = 0.25f;
         }
+        // Desktop fallback is a locomotion-only extra; XR is driven by XROrigin + locomotion providers.
+        var desktopController = origin.GetComponent<EditorVRPlayerController>();
+        if (desktopController == null)
+            desktopController = Undo.AddComponent<EditorVRPlayerController>(origin);
+        var head = origin.GetComponentInChildren<Camera>(true);
+        var controllerObject = new SerializedObject(desktopController);
+        controllerObject.FindProperty("head").objectReferenceValue = head != null ? head.transform : null;
+        controllerObject.ApplyModifiedPropertiesWithoutUndo();
 
         // The imported scene also contains a separate hands-template rig/camera.
         // Disable it so the XR Origin camera is the only active player view.
