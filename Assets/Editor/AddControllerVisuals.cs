@@ -1,6 +1,7 @@
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
@@ -85,7 +86,7 @@ public static class AddControllerVisuals
 
             foreach (var behaviour in child.GetComponents<MonoBehaviour>())
             {
-                if (behaviour == null || !(behaviour is IInteractor || behaviour is IXRInteractable))
+                if (behaviour == null || !(behaviour is IARInteractor || behaviour is IXRInteractable))
                     continue;
                 Undo.DestroyObjectImmediate(behaviour);
             }

@@ -89,7 +89,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
 
         if (path == "/api/state")
         {
-            Write(context, Json(StateJson()));
+            Write(context, Json(cachedState));
             return;
         }
 
@@ -98,7 +98,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
             var query = request.QueryString;
             foreach (var key in query.AllKeys)
                 EnqueueSet(key, query[key]);
-            Write(context, Json(StateJson()));
+            Write(context, Json(cachedState));
             return;
         }
 
@@ -119,6 +119,8 @@ public sealed class DebugConsoleServer : MonoBehaviour
     // Web requests arrive on the server thread; Unity objects are only touched on the main thread.
 
     private readonly Queue<(string key, string value)> pending = new();
+    private string cachedState = "{\"running\":false,\"remaining\":0,\"stressEnabled\":false,\"water\":false,\"rain\":false,\"plants\":[]}";
+    private float nextStateRefresh;
 
     private void EnqueueSet(string key, string value)
     {
@@ -128,6 +130,13 @@ public sealed class DebugConsoleServer : MonoBehaviour
 
     private void Update()
     {
+        // Keep a ready-to-send snapshot: the HTTP thread never touches Unity objects.
+        if (Time.unscaledTime >= nextStateRefresh)
+        {
+            nextStateRefresh = Time.unscaledTime + 0.5f;
+            cachedState = BuildStateJson();
+        }
+
         (string key, string value)[] commands;
         lock (sync)
         {
@@ -139,6 +148,8 @@ public sealed class DebugConsoleServer : MonoBehaviour
 
         foreach (var command in commands)
             Apply(command.key, command.value);
+
+        cachedState = BuildStateJson();
     }
 
     private void Apply(string key, string value)
@@ -167,7 +178,8 @@ public sealed class DebugConsoleServer : MonoBehaviour
                     rainParticles.SetActive(value == "1");
                 break;
             case "start":
-                game?.StartRound();
+                if (game != null && game.IsRunning) TogglePause();
+                else game?.StartRound();
                 break;
             case "reset":
                 game?.ResetRound();
@@ -180,7 +192,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
     private static PlantStress[] FindPlants() =>
         UnityEngine.Object.FindObjectsByType<PlantStress>(FindObjectsInactive.Exclude);
 
-    private string StateJson()
+    private string BuildStateJson()
     {
         var game = GreenhouseGameManager.Instance;
         var plants = FindPlants();
@@ -215,7 +227,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
         "</style></head><body>" +
         "<h1>Angry Garden - отладка (только локально)</h1>" +
         "<section><div class=\"row\">" +
-        "<button onclick=\"cmd('start')\">Старт раунда</button>" +
+        "<button onclick=\"cmd('start')\">Старт / Пауза</button>" +
         "<button onclick=\"cmd('reset')\">Сброс</button>" +
         "<span id=\"status\">...</span>" +
         "</div></section>" +
