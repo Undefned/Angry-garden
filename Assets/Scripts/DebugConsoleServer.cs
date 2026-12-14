@@ -32,7 +32,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
     /// <summary>Adds a placeholder thermometer bar above every plant (runtime only, no scene edits).</summary>
     private static void AttachStressBars()
     {
-        foreach (var plant in FindObjectsByType<PlantStress>(FindObjectsInactive.Exclude))
+        foreach (var plant in FindObjectsByType<PlantStress>(FindObjectsInactive.Include))
         {
             if (plant == null) continue;
             if (plant.GetComponent<PlantStressBar>() != null) continue;
@@ -41,6 +41,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
             var serialized = new UnityEditor.SerializedObject(bar);
             serialized.FindProperty("plant").objectReferenceValue = plant;
             serialized.ApplyModifiedPropertiesWithoutUndo();
+            Debug.Log($"[StressBar] Добавлена шкала над '{plant.name}'.");
         }
     }
 

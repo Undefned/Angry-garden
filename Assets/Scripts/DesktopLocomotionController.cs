@@ -1,13 +1,17 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Turning;
 
 /// <summary>
-/// Desktop PC controls (default in the Editor, optional in a desktop build via the browser console):
-/// WASD = move on the floor relative to where you look, mouse = look (yaw + pitch).
-/// Moves the player directly, not through the XR providers: those stay untouched for VR controllers
-/// and cannot fight with the mouse or block movement. Disabled in the VR controller path or on a
-/// real headset.
+/// Desktop PC controls (Editor / desktop dev builds):
+/// - WASD: walk on the floor relative to where you look, any time (menu and round);
+/// - mouse: full look (yaw + pitch), driven directly on the rig;
+/// - LMB on the center dot: grab the item under the crosshair / throw it; also clicks UI buttons.
+/// XR locomotion providers (Move/SnapTurn/Turn) are disabled while desktop mode is active and
+/// re-enabled for the VR controller path, so they cannot fight the mouse or block movement.
+/// Disabled entirely in the VR controller path or on a real headset.
 /// </summary>
 [DefaultExecutionOrder(100)]
 public sealed class DesktopLocomotionController : MonoBehaviour
@@ -15,20 +19,41 @@ public sealed class DesktopLocomotionController : MonoBehaviour
     [SerializeField] private ContinuousMoveProvider moveProvider;
     [SerializeField] private float moveSpeed = 2.5f;
     [SerializeField] private float lookSensitivity = 0.12f;
+    [SerializeField] private float grabDistance = 3.5f;
+    [SerializeField] private float grabHoldDistance = 0.9f;
 
     private Transform headTransform;
     private GameObject simulator;
     private CharacterController characterController;
+    private readonly List<Behaviour> providers = new();
     private float verticalSpeed;
     private float yaw;
     private float pitch;
     private bool lookInitialised;
+    private GameObject grabbed;
+    private Rigidbody grabbedBody;
+
+    private bool grabClickSuppressed;
+
+    public static DesktopLocomotionController Instance { get; private set; }
+
+    /// <summary>Called by the UI click handler when a button consumed this frame's LMB press.</summary>
+    public static void SuppressGrabClickThisFrame()
+    {
+        if (Instance != null) Instance.grabClickSuppressed = true;
+    }
 
     private void Awake()
     {
+        Instance = this;
         simulator = GameObject.Find("XR Device Simulator");
         if (simulator != null)
             simulator.SetActive(false);
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
     }
 
     private void Start()
@@ -37,6 +62,12 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         if (characterController == null)
             characterController = GetComponentInChildren<CharacterController>(true);
         headTransform = ResolveHead();
+        providers.Clear();
+        foreach (var provider in GetComponentsInChildren<Behaviour>(true))
+        {
+            if (provider is ContinuousMoveProvider || provider is SnapTurnProvider || provider is ITurnProvider)
+                providers.Add(provider);
+        }
     }
 
     private Transform ResolveHead()
@@ -53,9 +84,13 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         if (simulator != null && simulator.activeSelf == desktopMode)
             simulator.SetActive(!desktopMode);
 
-        if (!desktopMode || moveProvider == null)
+        SetProvidersEnabled(!desktopMode);
+        if (grabbed != null && desktopMode)
+            HoldGrabbed();
+
+        if (!desktopMode)
         {
-            LockCursor(false);
+            ReleaseGrab();
             return;
         }
 
@@ -63,6 +98,8 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         var mouse = Mouse.current;
         if (keyboard == null || mouse == null)
             return;
+
+        LockCursor(true);
 
         if (headTransform == null) headTransform = ResolveHead();
         if (headTransform != null && !lookInitialised)
@@ -72,32 +109,33 @@ public sealed class DesktopLocomotionController : MonoBehaviour
             pitch = Mathf.DeltaAngle(0f, headTransform.localEulerAngles.x);
         }
 
-        var playing = GreenhouseGameManager.Instance != null &&
-                      GreenhouseGameManager.Instance.IsRunning && !GreenhouseGameManager.Instance.IsPaused;
-        LockCursor(playing);
+        Look(mouse);
 
         var x = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
         var z = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);
         var input = new Vector2(x, z);
         if (input.sqrMagnitude > 1f)
             input.Normalize();
-
-        if (playing)
-            Look(mouse);
-
-        // Movement only while playing the round. (Before the round the player only looks around; the
-        // mouse cursor is free and clicks the menu directly.)
-        if (playing && input.sqrMagnitude > 0.0001f && headTransform != null)
+        if (input.sqrMagnitude > 0.0001f && headTransform != null)
         {
             var forward = Vector3.ProjectOnPlane(headTransform.forward, Vector3.up).normalized;
             var right = Vector3.ProjectOnPlane(headTransform.right, Vector3.up).normalized;
-            var direction = right * input.x + forward * input.y;
-            Move(direction);
+            Move(right * input.x + forward * input.y);
         }
         else if (characterController != null && characterController.isGrounded && verticalSpeed < 0f)
         {
             verticalSpeed = -1f;
         }
+
+        if (mouse.leftButton.wasPressedThisFrame)
+            ClickOrGrab();
+    }
+
+    private void SetProvidersEnabled(bool enabled)
+    {
+        foreach (var provider in providers)
+            if (provider != null && provider.enabled != enabled)
+                provider.enabled = enabled;
     }
 
     private void Move(Vector3 direction)
@@ -126,22 +164,81 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         headTransform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
     }
 
+    // ---- grabbing -------------------------------------------------------
+
+    private void ClickOrGrab()
+    {
+        grabClickSuppressed = false;
+        if (DesktopUiRaycaster.TryClickCenter(EventSystem.current) || grabClickSuppressed)
+            return;
+
+        if (grabbed != null)
+        {
+            ReleaseGrab();
+            return;
+        }
+
+        if (headTransform == null)
+            return;
+        var camera = headTransform.GetComponent<Camera>();
+        if (camera == null) return;
+
+        var ray = new Ray(camera.transform.position, camera.transform.forward);
+        if (!Physics.Raycast(ray, out var hit, grabDistance))
+            return;
+
+        var interactable = hit.collider.GetComponentInParent<UnityEngine.XR.Interaction.Toolkit.Interactables.XRGrabInteractable>();
+        if (interactable == null)
+            return;
+
+        grabbed = interactable.gameObject;
+        grabbedBody = grabbed.GetComponent<Rigidbody>();
+        if (grabbedBody != null)
+        {
+            grabbedBody.isKinematic = true;
+            grabbedBody.useGravity = false;
+        }
+
+        Debug.Log($"[Grab] Взят {grabbed.name}.");
+    }
+
+    private void HoldGrabbed()
+    {
+        if (grabbed == null || headTransform == null)
+            return;
+        var target = headTransform.position + headTransform.forward * grabHoldDistance;
+        grabbed.transform.position = Vector3.Lerp(grabbed.transform.position, target, 20f * Time.deltaTime);
+    }
+
+    private void ReleaseGrab()
+    {
+        if (grabbed == null)
+            return;
+        if (grabbedBody != null)
+        {
+            grabbedBody.isKinematic = false;
+            grabbedBody.useGravity = true;
+            if (headTransform != null)
+                grabbedBody.linearVelocity = headTransform.forward * 3f;
+        }
+
+        Debug.Log($"[Grab] Отпущен {grabbed.name}.");
+        grabbed = null;
+        grabbedBody = null;
+    }
+
     private void LockCursor(bool locked)
     {
-        if (locked)
-        {
-            if (Cursor.lockState != CursorLockMode.Locked) Cursor.lockState = CursorLockMode.Locked;
-            if (Cursor.visible) Cursor.visible = false;
-        }
-        else
-        {
-            if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
-            if (!Cursor.visible) Cursor.visible = true;
-        }
+        if (Cursor.lockState != (locked ? CursorLockMode.Locked : CursorLockMode.None))
+            Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
+        if (Cursor.visible == locked)
+            Cursor.visible = !locked;
     }
 
     private void OnDisable()
     {
         LockCursor(false);
+        SetProvidersEnabled(true);
+        ReleaseGrab();
     }
 }

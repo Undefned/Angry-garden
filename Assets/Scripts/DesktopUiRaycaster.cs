@@ -5,11 +5,9 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 /// <summary>
-/// Desktop clicks on the world-space UI.
-/// - In menu / pause / results: the free mouse cursor clicks buttons (the pointer is a ray from
-///   the gameplay camera through the cursor position; buttons are checked by their rect on the
-///   camera-facing canvas plane, so it works regardless of GraphicRaycaster setup).
-/// - While playing: the center dot clicks the button under it.
+/// Desktop clicks on the world-space UI: always the CENTER of the screen (crosshair dot), never the
+/// cursor. Buttons are hit-tested by their rectangle on the camera-facing canvas plane, which is
+/// immune to screen-resolution scaling and GraphicRaycaster/EventSystem quirks.
 /// Disabled in the VR controller path and on a real headset.
 /// </summary>
 public sealed class DesktopUiRaycaster : MonoBehaviour
@@ -29,23 +27,31 @@ public sealed class DesktopUiRaycaster : MonoBehaviour
             return;
         if (!Mouse.current.leftButton.wasPressedThisFrame)
             return;
-
-        if (viewCamera == null) viewCamera = Camera.main;
-        if (viewCamera == null)
+        // Camera handles both UI and grab in one place; this component only supplies the hit test.
+        if (DesktopLocomotionController.Instance != null)
             return;
+        TryClickCenter(EventSystem.current);
+    }
 
-        var game = GreenhouseGameManager.Instance;
-        var playing = game != null && game.IsRunning && !game.IsPaused;
-        var screenPosition = playing
-            ? new Vector2(Screen.width * 0.5f, Screen.height * 0.5f)
-            : Mouse.current.position.ReadValue();
+    /// <summary>Clicks the UI button under the center of the screen. Returns true if a button was clicked.</summary>
+    public static bool TryClickCenter(EventSystem eventSystem)
+    {
+        var instance = FindFirstObjectByType<DesktopUiRaycaster>();
+        if (instance == null)
+            return false;
+        if (instance.viewCamera == null) instance.viewCamera = Camera.main;
+        if (instance.viewCamera == null)
+            return false;
 
-        // While playing the point is on the crosshair; in menus pause/results the cursor is used.
-        var button = FindButton(screenPosition);
+        var center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+        var button = instance.FindButton(center);
         if (button == null)
-            return;
+            return false;
         Debug.Log($"[DesktopUI] Click -> {button.name}");
         button.onClick.Invoke();
+        // A UI button always wins over world grab: suppress the grab click in this frame.
+        DesktopLocomotionController.SuppressGrabClickThisFrame();
+        return true;
     }
 
     private Button FindButton(Vector2 screenPosition)
@@ -65,14 +71,16 @@ public sealed class DesktopUiRaycaster : MonoBehaviour
             foreach (var button in canvas.GetComponentsInChildren<Button>(true))
             {
                 if (!button.interactable || !button.gameObject.activeInHierarchy) continue;
-                if (button.GetComponentInParent<CanvasGroup>() is { blocksRaycasts: false }) continue;
+
+                var group = button.GetComponentInParent<CanvasGroup>();
+                if (group != null && (!group.interactable || !group.blocksRaycasts)) continue;
 
                 var rect = button.transform as RectTransform;
                 if (rect == null) continue;
 
                 var plane = new Plane(rect.forward, rect.position);
                 if (!plane.Raycast(ray, out var distance) || distance <= 0f) continue;
-                if (Vector3.Dot(ray.direction, rect.forward) >= 0f) continue; // back side
+                if (Vector3.Dot(ray.direction, rect.forward) >= 0f) continue; // back side of the canvas
 
                 var local = rect.InverseTransformPoint(ray.GetPoint(distance));
                 if (!rect.rect.Contains(new Vector2(local.x, local.y))) continue;
