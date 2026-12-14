@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
-using UnityEngine.XR.Interaction.Toolkit.Locomotion;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Gravity;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Turning;
@@ -10,10 +9,10 @@ using UnityEngine.XR.Interaction.Toolkit.Locomotion.Turning;
 /// <summary>
 /// Desktop PC controls (Editor / desktop dev builds):
 /// - WASD: walk on the floor relative to where you look, any time (menu and round);
-/// - mouse: full look (yaw + pitch), driven directly on the rig;
-/// - LMB on the center dot: grab the item under the crosshair / throw it; also clicks UI buttons.
-/// XR locomotion providers (Move/SnapTurn/Turn) are disabled while desktop mode is active and
-/// re-enabled for the VR controller path, so they cannot fight the mouse or block movement.
+/// - mouse: full look (yaw + pitch) applied to the rig + camera;
+/// - LMB on the center dot: click UI buttons / grab-and-throw an item under the crosshair.
+/// XR locomotion providers (Move/SnapTurn/Turn/Gravity) are DISABLED while desktop mode is active
+/// and re-enabled for the VR controller path, so they cannot fight the mouse or block movement.
 /// Disabled entirely in the VR controller path or on a real headset.
 /// </summary>
 [DefaultExecutionOrder(100)]
@@ -26,6 +25,7 @@ public sealed class DesktopLocomotionController : MonoBehaviour
     [SerializeField] private float grabHoldDistance = 0.9f;
 
     private Transform headTransform;
+    private Camera headCamera;
     private GameObject simulator;
     private CharacterController characterController;
     private readonly List<Behaviour> providers = new();
@@ -35,7 +35,6 @@ public sealed class DesktopLocomotionController : MonoBehaviour
     private bool lookInitialised;
     private GameObject grabbed;
     private Rigidbody grabbedBody;
-
     private bool grabClickSuppressed;
 
     public static DesktopLocomotionController Instance { get; private set; }
@@ -64,7 +63,8 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         characterController = GetComponent<CharacterController>();
         if (characterController == null)
             characterController = GetComponentInChildren<CharacterController>(true);
-        headTransform = ResolveHead();
+        ResolveHead();
+
         providers.Clear();
         foreach (var provider in GetComponentsInChildren<Behaviour>(true))
         {
@@ -74,12 +74,18 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         }
     }
 
-    private Transform ResolveHead()
+    private void ResolveHead()
     {
         if (moveProvider != null && moveProvider.forwardSource != null)
-            return moveProvider.forwardSource;
-        var camera = GetComponentInChildren<Camera>(true);
-        return camera != null ? camera.transform : null;
+        {
+            headCamera = moveProvider.forwardSource.GetComponent<Camera>();
+            headTransform = moveProvider.forwardSource;
+        }
+
+        if (headCamera == null)
+            headCamera = GetComponentInChildren<Camera>(true);
+        if (headCamera != null)
+            headTransform = headCamera.transform;
     }
 
     private void Update()
@@ -87,8 +93,8 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         var desktopMode = DesktopInputMode.IsDesktopMode;
         if (simulator != null && simulator.activeSelf == desktopMode)
             simulator.SetActive(!desktopMode);
-
         SetProvidersEnabled(!desktopMode);
+
         if (grabbed != null && desktopMode)
             HoldGrabbed();
 
@@ -105,7 +111,8 @@ public sealed class DesktopLocomotionController : MonoBehaviour
 
         LockCursor(true);
 
-        if (headTransform == null) headTransform = ResolveHead();
+        if (headTransform == null || headCamera == null)
+            ResolveHead();
         if (headTransform != null && !lookInitialised)
         {
             lookInitialised = true;
@@ -114,6 +121,10 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         }
 
         Look(mouse);
+
+        // Debug once per second for the first 8 seconds: proves pitch/yaw/position values.
+        if (Time.frameCount % 60 == 0 && Time.timeSinceLevelLoad < 8f && headTransform != null)
+            Debug.Log($"[Desktop] yaw={yaw:0.0} pitch={pitch:0.0} rigY={transform.eulerAngles.y:0.0} headLocalX={headTransform.localEulerAngles.x:0.0}");
 
         var x = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
         var z = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);
@@ -164,6 +175,7 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         var delta = mouse.delta.ReadValue();
         yaw += delta.x * lookSensitivity;
         pitch = Mathf.Clamp(pitch - delta.y * lookSensitivity, -80f, 80f);
+        // Yaw on the rig root, pitch on the camera/head. Both axes, every frame.
         transform.rotation = Quaternion.Euler(0f, yaw, 0f);
         headTransform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
     }
@@ -182,12 +194,10 @@ public sealed class DesktopLocomotionController : MonoBehaviour
             return;
         }
 
-        if (headTransform == null)
+        if (headCamera == null)
             return;
-        var camera = headTransform.GetComponent<Camera>();
-        if (camera == null) return;
 
-        var ray = new Ray(camera.transform.position, camera.transform.forward);
+        var ray = new Ray(headCamera.transform.position, headCamera.transform.forward);
         if (!Physics.Raycast(ray, out var hit, grabDistance))
             return;
 

@@ -30,10 +30,11 @@ public sealed class PlantStressBar : MonoBehaviour
         baseMat = baseMaterial != null ? baseMaterial : MakeMaterial(new Color(0.05f, 0.07f, 0.08f, 0.85f));
         fillMat = fillMaterial != null ? fillMaterial : MakeMaterial(calmColor);
 
+        // The bar lives in world space (not under the plant's scaled parent), so its size and
+        // offset in metres are predictable no matter how the imported model is scaled.
         root = new GameObject("Stress Bar").transform;
-        root.SetParent(transform, false);
-        root.localPosition = worldOffset;
-        root.localRotation = Quaternion.identity;
+        root.position = ResolveTargetPosition() + worldOffset;
+        root.rotation = Quaternion.identity;
 
         var back = GameObject.CreatePrimitive(PrimitiveType.Quad);
         back.name = "Back";
@@ -54,6 +55,25 @@ public sealed class PlantStressBar : MonoBehaviour
         fillQuad.transform.localScale = new Vector3(width, 1f, 1f);
 
         UpdateFill();
+    }
+
+    private Vector3 ResolveTargetPosition()
+    {
+        // Prefer the plant's own renderers so the bar sits right above the plant geometry.
+        var renderers = plant.GetComponentsInChildren<Renderer>(true);
+        var hasBounds = false;
+        var bounds = new Bounds(plant.transform.position, Vector3.zero);
+        foreach (var renderer in renderers)
+        {
+            if (renderer == null) continue;
+            if (!hasBounds) { bounds = renderer.bounds; hasBounds = true; }
+            else bounds.Encapsulate(renderer.bounds);
+        }
+
+        if (!hasBounds)
+            return plant.transform.position;
+
+        return new Vector3(bounds.center.x, bounds.max.y, bounds.center.z);
     }
 
     private void LateUpdate()

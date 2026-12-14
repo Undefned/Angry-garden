@@ -45,8 +45,8 @@ public sealed class DesktopCrosshair : MonoBehaviour
     {
         if (dot == null)
             return;
-        var game = GreenhouseGameManager.Instance;
-        var show = DesktopInputMode.IsDesktopMode && game != null && game.IsRunning && !game.IsPaused;
+        // The dot is the desktop pointer: visible whenever desktop mouse mode is active (menus too).
+        var show = DesktopInputMode.IsDesktopMode;
         if (dot.enabled != show)
             dot.enabled = show;
     }
