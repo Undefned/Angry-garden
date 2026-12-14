@@ -10,7 +10,7 @@ public static class SetupGameLoopUI
 {
     private const string RootName = "World Game UI";
 
-    [MenuItem("Angry Garden/Stage 4 - Create world menu and game loop")]
+    // Deprecated: the menu entry now lives in LegacySetupGuard so this step cannot rebuild the scene by accident.
     public static void Run()
     {
         var scene = EditorSceneManager.OpenScene("Assets/Scenes/main.unity");
@@ -244,7 +244,7 @@ public static class SetupGameLoopUI
         Debug.Log("[Setup] Watering trigger placed 0.6m below Water_Spawner; adjust the spawner/trigger positions in Scene view if needed.");
     }
 
-    [MenuItem("Angry Garden/Debug - Add water spawner to selection")]
+    // Deprecated: the menu entry now lives in LegacySetupGuard so this step cannot rebuild the scene by accident.
     private static void AddWaterSpawnerToSelection()
     {
         if (Selection.activeGameObject == null)

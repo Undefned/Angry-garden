@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 
 public static class SetupVRScene
 {
-    [MenuItem("Angry Garden/Настроить VR-сцену (main)")]
+    // Deprecated: the menu entry now lives in LegacySetupGuard so this step cannot rebuild the scene by accident.
     public static void Run()
     {
         const string scenePath = "Assets/Scenes/main.unity";

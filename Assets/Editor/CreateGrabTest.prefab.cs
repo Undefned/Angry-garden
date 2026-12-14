@@ -5,7 +5,7 @@ using UnityEngine.XR.Interaction.Toolkit;
 
 public static class CreateGrabTest
 {
-    [MenuItem("Angry Garden/Этап 2 — создать тестовый предмет для хвата")]
+    // Deprecated: the menu entry now lives in LegacySetupGuard so this step cannot rebuild the scene by accident.
     public static void Run()
     {
         var scene = EditorSceneManager.OpenScene("Assets/Scenes/main.unity");

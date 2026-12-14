@@ -4,7 +4,7 @@ using UnityEngine;
 
 public static class PrepareGreenhouseForXR
 {
-    [MenuItem("Angry Garden/Этап 1 — коллайдеры ангара")]
+    // Deprecated: the menu entry now lives in LegacySetupGuard so this step cannot rebuild the scene by accident.
     public static void Run()
     {
         var scene = EditorSceneManager.OpenScene("Assets/Scenes/main.unity");

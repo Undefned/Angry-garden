@@ -5,7 +5,7 @@ using UnityEngine;
 
 public static class SetupPlantFeeding
 {
-    [MenuItem("Angry Garden/Stage 3 - Setup plants and feeding")]
+    // Deprecated: the menu entry now lives in LegacySetupGuard so this step cannot rebuild the scene by accident.
     public static void Run()
     {
         var scene = EditorSceneManager.OpenScene("Assets/Scenes/main.unity");
