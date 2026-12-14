@@ -36,7 +36,7 @@ public sealed class DesktopUiRaycaster : MonoBehaviour
     /// <summary>Clicks the UI button under the center of the screen. Returns true if a button was clicked.</summary>
     public static bool TryClickCenter(EventSystem eventSystem)
     {
-        var instance = FindFirstObjectByType<DesktopUiRaycaster>();
+        var instance = FindAnyObjectByType<DesktopUiRaycaster>();
         if (instance == null)
             return false;
         if (instance.viewCamera == null) instance.viewCamera = Camera.main;

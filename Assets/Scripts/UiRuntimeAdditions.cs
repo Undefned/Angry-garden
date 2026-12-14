@@ -26,7 +26,7 @@ public static class UiRuntimeAdditions
     {
         // The HUD and Pause Menu are runtime scene objects; find them once they exist.
         var hud = FindInScene(scene, HudRootName);
-        var game = Object.FindFirstObjectByType<GreenhouseGameManager>();
+        var game = Object.FindAnyObjectByType<GreenhouseGameManager>();
         if (hud != null && game != null)
             EnsurePauseButton(hud, game);
 

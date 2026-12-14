@@ -1,6 +1,9 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Gravity;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Turning;
 
@@ -65,7 +68,8 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         providers.Clear();
         foreach (var provider in GetComponentsInChildren<Behaviour>(true))
         {
-            if (provider is ContinuousMoveProvider || provider is SnapTurnProvider || provider is ITurnProvider)
+            if (provider is ContinuousMoveProvider || provider is SnapTurnProvider || provider is ContinuousTurnProvider ||
+                provider is GravityProvider)
                 providers.Add(provider);
         }
     }
