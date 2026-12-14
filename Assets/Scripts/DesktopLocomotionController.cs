@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Turning;
+
 /// <summary>
 /// Desktop input bridge: drives the XR rig's own locomotion providers with the keyboard, so PC
 /// testing moves the player exactly like the headset (same Move/Turn providers, same rig).
@@ -12,7 +13,9 @@ public sealed class DesktopLocomotionController : MonoBehaviour
 {
     [SerializeField] private ContinuousMoveProvider moveProvider;
     [SerializeField] private SnapTurnProvider snapTurnProvider;
-    [SerializeField] private float moveSpeed = 2.5f;
+    [SerializeField] private float snapTurnCooldown = 0.4f;
+
+    private float lastTurnTime;
 
     private void Update()
     {
@@ -30,18 +33,33 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         if (input.sqrMagnitude > 1f)
             input.Normalize();
 
-        var camera = moveProvider.forwardSource;
-        if (camera == null)
-            return;
-
-        var forward = Vector3.ProjectOnPlane(camera.forward, Vector3.up).normalized;
-        var right = Vector3.ProjectOnPlane(camera.right, Vector3.up).normalized;
-        var direction = right * input.x + forward * input.y;
-
         // Feed the provider's own input so gravity/step handling stays identical to the headset.
         var move = moveProvider.leftHandMoveInput;
         move.manualValue = input;
         moveProvider.leftHandMoveInput = move;
+
+        SnapTurn(keyboard);
+    }
+
+    private void SnapTurn(Keyboard keyboard)
+    {
+        if (snapTurnProvider == null || Time.time - lastTurnTime < snapTurnCooldown)
+            return;
+
+        var turn = (keyboard.eKey.isPressed ? 1f : 0f) - (keyboard.qKey.isPressed ? 1f : 0f);
+        if (turn == 0f)
+            return;
+
+        var camera = moveProvider.forwardSource;
+        if (camera == null)
+            return;
+
+        // Same snap as the right stick: rotate the rig around the head, not around the floor pivot.
+        var origin = moveProvider.GetComponentInParent<Unity.XR.CoreUtils.XROrigin>();
+        var head = origin != null && origin.Camera != null ? origin.Camera : camera;
+        var pivot = new Vector3(head.position.x, transform.position.y, head.position.z);
+        transform.RotateAround(pivot, Vector3.up, snapTurnProvider.turnAmount * Mathf.Sign(turn));
+        lastTurnTime = Time.time;
     }
 
     private void OnDisable()

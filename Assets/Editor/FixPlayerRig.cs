@@ -17,10 +17,9 @@ public static class FixPlayerRig
 
         var origin = GameObject.Find("XR Origin (XR Rig)");
         if (origin == null)
-            throw new System.Exception("В main не найден 'XR Origin (XR Rig)'. Запусти сначала 'Настроить VR-сцену (main)'.");
+            throw new System.Exception("В main не найден 'XR Origin (XR Rig)'.");
 
-        // If 'Настроить VR-сцену' turned the hands rig back on, the scene now has two live XR rigs.
-        // Reuse the hands rig's camera as the player view instead of instantiating anything.
+        // If the hands rig was left active, reuse its camera as the player view instead of instantiating anything.
         var handsRig = GameObject.Find("XR Origin Hands (XR Rig)");
         if (handsRig != null && handsRig.activeSelf && handsRig.transform.Find("Camera Offset") != null)
             origin = handsRig;
@@ -62,7 +61,6 @@ public static class FixPlayerRig
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         AssetDatabase.SaveAssets();
-        Debug.Log($"[PlayerRig] Active rig: {origin.name}, camera: {(camera != null ? camera.name : "none")}, rig active: {origin.activeInHierarchy}");
+        Debug.Log($"[PlayerRig] Active rig: {origin.name}, camera: {(camera != null ? camera.name : "none")}");
     }
-    public static bool RunValidate() => !EditorApplication.isPlaying;
 }

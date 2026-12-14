@@ -4,6 +4,7 @@ using UnityEngine;
 /// <summary>
 /// Project menu under Tools/Angry Garden. Everything here is one-off development work;
 /// the game itself never depends on it, and debug switches live in the localhost console.
+/// The old "setup stages" (Stage 1-4, VR scene setup) are removed for good: they rebuilt scene objects.
 /// </summary>
 public static class AngryGardenMenu
 {

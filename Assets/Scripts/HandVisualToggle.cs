@@ -17,6 +17,8 @@ public sealed class HandVisualToggle : MonoBehaviour
     private bool? handsOn;
     private bool? leftVisible;
     private bool? rightVisible;
+    private bool? leftControllerVisible;
+    private bool? rightControllerVisible;
 
     private void Awake()
     {
@@ -25,8 +27,6 @@ public sealed class HandVisualToggle : MonoBehaviour
         Apply(ref rightVisible, rightHandVisual, false);
     }
 
-    // Visual-only: shows the hands while the headset reports hand tracking (visible hands) and hides
-    // them when controllers are used. No interaction logic here; the rig keeps its controller interactors.
     private void Update()
     {
         var hands = HasHand(XRNode.LeftHand) || HasHand(XRNode.RightHand);
@@ -44,13 +44,10 @@ public sealed class HandVisualToggle : MonoBehaviour
         Apply(ref rightControllerVisible, rightControllerVisual, !hands && HasController(XRNode.RightHand));
     }
 
-    private bool? leftControllerVisible;
-    private bool? rightControllerVisible;
-
     private bool HasHand(XRNode node)
     {
         devices.Clear();
-        SubsystemManager.GetDevices(devices);
+        InputDevices.GetDevices(devices);
         foreach (var device in devices)
         {
             if (!device.isValid || (device.characteristics & InputDeviceCharacteristics.HandTracking) == 0)

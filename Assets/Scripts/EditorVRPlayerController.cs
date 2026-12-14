@@ -7,7 +7,6 @@ public sealed class EditorVRPlayerController : MonoBehaviour
 {
     [SerializeField] private Transform head;
     [SerializeField] private float moveSpeed = 2.5f;
-    [SerializeField] private float lookSensitivity = 2f;
     [SerializeField] private float gravity = -9.81f;
     private float pitch;
     private CharacterController characterController;

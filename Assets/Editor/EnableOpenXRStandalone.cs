@@ -40,5 +40,4 @@ public static class EnableOpenXRStandalone
         AssetDatabase.SaveAssets();
         Debug.Log($"[XR] Standalone loaders: {string.Join(", ", settings.Manager.loaders.ConvertAll(loader => loader != null ? loader.name : "null"))}");
     }
-    public static bool RunValidate() => !EditorApplication.isPlaying;
 }

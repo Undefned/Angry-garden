@@ -178,7 +178,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
     }
 
     private static PlantStress[] FindPlants() =>
-        Object.FindObjectsByType<PlantStress>(FindObjectsInactive.Exclude);
+        UnityEngine.Object.FindObjectsByType<PlantStress>(FindObjectsInactive.Exclude);
 
     private string StateJson()
     {
@@ -198,54 +198,53 @@ public sealed class DebugConsoleServer : MonoBehaviour
 
     private static string Escape(string text) => text.Replace("\\", "\\\\").Replace("\"", "\\\"");
 
-    private static string Page() => """
-        <!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Angry Garden — Debug</title>
-        <style>
-        body{font:14px/1.4 system-ui,sans-serif;background:#14181c;color:#e6edf3;margin:24px;max-width:760px}
-        h1{font-size:18px;margin:0 0 16px}
-        section{background:#1c2228;border:1px solid #2b333b;border-radius:8px;padding:12px 16px;margin-bottom:12px}
-        label{display:flex;align-items:center;gap:8px;margin:6px 0}
-        input[type=number]{width:110px;background:#0f1316;color:#e6edf3;border:1px solid #333c45;border-radius:4px;padding:4px 6px}
-        button{background:#2d6a4f;color:#fff;border:0;border-radius:5px;padding:6px 12px;cursor:pointer}
-        button:hover{background:#357a5b}
-        .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-        .plant{display:flex;justify-content:space-between;border-bottom:1px solid #262e36;padding:4px 0}
-        .val{color:#7ee2a8;font-variant-numeric:tabular-nums}
-        .err{color:#ff7b72}
-        </style></head><body>
-        <h1>Angry Garden — отладка (только локально)</h1>
-        <section><div class="row">
-          <button onclick="cmd('start')">Старт раунда</button>
-          <button onclick="cmd('reset')">Сброс</button>
-          <span id="status">…</span>
-        </div></section>
-        <section>
-          <label><input type="checkbox" id="stress" onchange="cmd('stress='+(this.checked?1:0))"> Стресс растений включён</label>
-          <div class="row">Скорость роста стресса, %/с <input type="number" id="rate" step="0.1" min="0" value="1">
-            <button onclick="cmd('stressRate='+document.getElementById('rate').value)">Применить</button></div>
-          <div class="row">Осталось секунд <input type="number" id="timer" step="1" min="0" value="300">
-            <button onclick="cmd('timer='+document.getElementById('timer').value)">Выставить</button></div>
-        </section>
-        <section>
-          <label><input type="checkbox" id="water" onchange="cmd('water='+(this.checked?1:0))"> Water_Spawner активен</label>
-          <label><input type="checkbox" id="rain" onchange="cmd('rain='+(this.checked?1:0))"> Дождь активен</label>
-        </section>
-        <section><div id="plants"></div></section>
-        <script>
-        const $ = id => document.getElementById(id);
-        async function cmd(q){ try{ await fetch('/api/set?'+q); refresh(); }catch(e){ $('status').textContent='нет связи с игрой'; } }
-        async function refresh(){
-          try{
-            const s = await (await fetch('/api/state')).json();
-            $('status').textContent = s.running ? 'раунд идёт' : 'раунд не запущен';
-            $('timer').value = Math.round(s.remaining);
-            $('stress').checked = s.stressEnabled;
-            $('water').checked = s.water;
-            $('rain').checked = s.rain;
-            $('plants').innerHTML = s.plants.map(p => `<div class="plant"><span>${p.name}</span><span class="val">${p.value}%</span></div>`).join('');
-          }catch(e){ $('status').textContent='нет связи с игрой'; $('status').className='err'; }
-        }
-        setInterval(refresh, 1000); refresh();
-        </script></body></html>
-        """;
+    private static string Page() =>
+        "<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><title>Angry Garden - Debug</title>" +
+        "<style>" +
+        "body{font:14px/1.4 system-ui,sans-serif;background:#14181c;color:#e6edf3;margin:24px;max-width:760px}" +
+        "h1{font-size:18px;margin:0 0 16px}" +
+        "section{background:#1c2228;border:1px solid #2b333b;border-radius:8px;padding:12px 16px;margin-bottom:12px}" +
+        "label{display:flex;align-items:center;gap:8px;margin:6px 0}" +
+        "input[type=number]{width:110px;background:#0f1316;color:#e6edf3;border:1px solid #333c45;border-radius:4px;padding:4px 6px}" +
+        "button{background:#2d6a4f;color:#fff;border:0;border-radius:5px;padding:6px 12px;cursor:pointer}" +
+        "button:hover{background:#357a5b}" +
+        ".row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}" +
+        ".plant{display:flex;justify-content:space-between;border-bottom:1px solid #262e36;padding:4px 0}" +
+        ".val{color:#7ee2a8;font-variant-numeric:tabular-nums}" +
+        ".err{color:#ff7b72}" +
+        "</style></head><body>" +
+        "<h1>Angry Garden - отладка (только локально)</h1>" +
+        "<section><div class=\"row\">" +
+        "<button onclick=\"cmd('start')\">Старт раунда</button>" +
+        "<button onclick=\"cmd('reset')\">Сброс</button>" +
+        "<span id=\"status\">...</span>" +
+        "</div></section>" +
+        "<section>" +
+        "<label><input type=\"checkbox\" id=\"stress\" onchange=\"cmd('stress='+(this.checked?1:0))\"> Стресс растений включён</label>" +
+        "<div class=\"row\">Скорость роста стресса, %/с <input type=\"number\" id=\"rate\" step=\"0.1\" min=\"0\" value=\"1\">" +
+        "<button onclick=\"cmd('stressRate='+document.getElementById('rate').value)\">Применить</button></div>" +
+        "<div class=\"row\">Осталось секунд <input type=\"number\" id=\"timer\" step=\"1\" min=\"0\" value=\"300\">" +
+        "<button onclick=\"cmd('timer='+document.getElementById('timer').value)\">Выставить</button></div>" +
+        "</section>" +
+        "<section>" +
+        "<label><input type=\"checkbox\" id=\"water\" onchange=\"cmd('water='+(this.checked?1:0))\"> Water_Spawner активен</label>" +
+        "<label><input type=\"checkbox\" id=\"rain\" onchange=\"cmd('rain='+(this.checked?1:0))\"> Дождь активен</label>" +
+        "</section>" +
+        "<section><div id=\"plants\"></div></section>" +
+        "<script>" +
+        "const $ = id => document.getElementById(id);" +
+        "async function cmd(q){ try{ await fetch('/api/set?'+q); refresh(); }catch(e){ $('status').textContent='нет связи с игрой'; } }" +
+        "async function refresh(){" +
+        "  try{" +
+        "    const s = await (await fetch('/api/state')).json();" +
+        "    $('status').textContent = s.running ? 'раунд идёт' : 'раунд не запущен';" +
+        "    $('timer').value = Math.round(s.remaining);" +
+        "    $('stress').checked = s.stressEnabled;" +
+        "    $('water').checked = s.water;" +
+        "    $('rain').checked = s.rain;" +
+        "    $('plants').innerHTML = s.plants.map(p => '<div class=\"plant\"><span>'+p.name+'</span><span class=\"val\">'+p.value+'%</span></div>').join('');" +
+        "  }catch(e){ $('status').textContent='нет связи с игрой'; $('status').className='err'; }" +
+        "}" +
+        "setInterval(refresh, 1000); refresh();" +
+        "</script></body></html>";
 }

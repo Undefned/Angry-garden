@@ -12,6 +12,7 @@ public static class DesktopLocomotion
 {
     private const string RigName = "XR Origin (XR Rig)";
     private const string SimulatorName = "XR Device Simulator";
+
     public static void Run()
     {
         if (EditorApplication.isPlaying)
@@ -31,7 +32,6 @@ public static class DesktopLocomotion
         var serialized = new SerializedObject(bridge);
         serialized.FindProperty("moveProvider").objectReferenceValue = move;
         serialized.FindProperty("snapTurnProvider").objectReferenceValue = turn;
-        serialized.FindProperty("moveSpeed").floatValue = move.moveSpeed;
         serialized.ApplyModifiedPropertiesWithoutUndo();
 
         var simulator = GameObject.Find(SimulatorName);
@@ -40,7 +40,6 @@ public static class DesktopLocomotion
 
         EditorUtility.SetDirty(rig);
         AssetDatabase.SaveAssets();
-        Debug.Log("[Locomotion] ПК: WASD — ходьба как в шлеме. Симулятор выключен — включи его для теста грейба.");
+        Debug.Log("[Locomotion] ПК: WASD — ходьба как в шлеме, Q/E — поворот. Симулятор выключен — включи его для теста грейба.");
     }
-    public static bool RunValidate() => !EditorApplication.isPlaying;
 }
