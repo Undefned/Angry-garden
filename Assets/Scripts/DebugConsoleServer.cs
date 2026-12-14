@@ -1,0 +1,251 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Threading;
+using UnityEngine;
+
+/// <summary>
+/// In-game developer console served over HTTP on localhost, so parameters can be changed live
+/// while the game runs (Editor or headset). Opened in a browser: http://localhost:8787/
+/// This is a development tool; it is not shown inside the game UI.
+/// </summary>
+public sealed class DebugConsoleServer : MonoBehaviour
+{
+    [SerializeField] private int port = 8787;
+    [SerializeField] private bool startOnAwake = true;
+    [SerializeField] private GameObject waterSpawner;
+    [SerializeField] private GameObject rainParticles;
+
+    private HttpListener listener;
+    private Thread thread;
+    private volatile bool running;
+    private readonly object sync = new();
+
+    private void Awake()
+    {
+        if (startOnAwake)
+            StartServer();
+    }
+
+    private void OnDestroy() => StopServer();
+    private void OnApplicationQuit() => StopServer();
+
+    public void StartServer()
+    {
+        if (running)
+            return;
+
+        try
+        {
+            listener = new HttpListener();
+            listener.Prefixes.Add($"http://localhost:{port}/");
+            listener.Start();
+        }
+        catch (Exception exception)
+        {
+            Debug.LogWarning($"[DebugConsole] Не удалось запустить http://localhost:{port}/ — {exception.Message}");
+            return;
+        }
+
+        running = true;
+        thread = new Thread(Loop) { IsBackground = true, Name = "DebugConsoleServer" };
+        thread.Start();
+        Debug.Log($"[DebugConsole] Открой в браузере http://localhost:{port}/");
+    }
+
+    public void StopServer()
+    {
+        running = false;
+        try { listener?.Stop(); listener?.Close(); } catch { /* shutting down */ }
+        listener = null;
+    }
+
+    private void Loop()
+    {
+        while (running)
+        {
+            HttpListenerContext context;
+            try { context = listener.GetContext(); }
+            catch { break; }
+
+            try { Handle(context); }
+            catch (Exception exception) { Debug.LogWarning($"[DebugConsole] {exception.Message}"); }
+            finally { try { context.Response.Close(); } catch { /* ignored */ } }
+        }
+    }
+
+    private void Handle(HttpListenerContext context)
+    {
+        var request = context.Request;
+        var path = request.Url.AbsolutePath;
+
+        if (path == "/" || path == "/index.html")
+        {
+            Write(context, Page());
+            return;
+        }
+
+        if (path == "/api/state")
+        {
+            Write(context, Json(StateJson()));
+            return;
+        }
+
+        if (path == "/api/set")
+        {
+            var query = request.QueryString;
+            foreach (var key in query.AllKeys)
+                EnqueueSet(key, query[key]);
+            Write(context, Json(StateJson()));
+            return;
+        }
+
+        context.Response.StatusCode = 404;
+    }
+
+    private static void Write(HttpListenerContext context, string body, string contentType = "text/html; charset=utf-8")
+    {
+        var bytes = Encoding.UTF8.GetBytes(body);
+        context.Response.ContentType = contentType;
+        context.Response.ContentLength64 = bytes.Length;
+        context.Response.OutputStream.Write(bytes, 0, bytes.Length);
+    }
+
+    private static string Json(string body) => body;
+
+    // ---- commands -------------------------------------------------------
+    // Web requests arrive on the server thread; Unity objects are only touched on the main thread.
+
+    private readonly Queue<(string key, string value)> pending = new();
+
+    private void EnqueueSet(string key, string value)
+    {
+        lock (sync)
+            pending.Enqueue((key, value));
+    }
+
+    private void Update()
+    {
+        (string key, string value)[] commands;
+        lock (sync)
+        {
+            if (pending.Count == 0)
+                return;
+            commands = pending.ToArray();
+            pending.Clear();
+        }
+
+        foreach (var command in commands)
+            Apply(command.key, command.value);
+    }
+
+    private void Apply(string key, string value)
+    {
+        var game = GreenhouseGameManager.Instance;
+        switch (key)
+        {
+            case "stress":
+                foreach (var plant in FindPlants())
+                    plant.SetStressEnabled(value == "1");
+                break;
+            case "stressRate":
+                if (game != null && float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var rate))
+                    game.SetStressRate(rate);
+                break;
+            case "timer":
+                if (game != null && float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
+                    game.SetTimeRemaining(seconds);
+                break;
+            case "water":
+                if (waterSpawner != null)
+                    waterSpawner.SetActive(value == "1");
+                break;
+            case "rain":
+                if (rainParticles != null)
+                    rainParticles.SetActive(value == "1");
+                break;
+            case "start":
+                game?.StartRound();
+                break;
+            case "reset":
+                game?.ResetRound();
+                break;
+        }
+
+        Debug.Log($"[DebugConsole] {key} = {value}");
+    }
+
+    private static PlantStress[] FindPlants() =>
+        Object.FindObjectsByType<PlantStress>(FindObjectsInactive.Exclude);
+
+    private string StateJson()
+    {
+        var game = GreenhouseGameManager.Instance;
+        var plants = FindPlants();
+        var stress = string.Join(",", Array.ConvertAll(plants, plant =>
+            $"{{name:\"{Escape(plant.name)}\",value:{plant.Stress.ToString("0.0", CultureInfo.InvariantCulture)}}}"));
+        return "{" +
+               $"\"running\":{(game != null && game.IsRunning ? "true" : "false")}," +
+               $"\"remaining\":{(game != null ? game.RemainingSeconds.ToString("0.0", CultureInfo.InvariantCulture) : "0")}," +
+               $"\"stressEnabled\":{(plants.Length > 0 && plants[0].StressEnabled ? "true" : "false")}," +
+               $"\"water\":{(waterSpawner != null && waterSpawner.activeSelf ? "true" : "false")}," +
+               $"\"rain\":{(rainParticles != null && rainParticles.activeSelf ? "true" : "false")}," +
+               $"\"plants\":[{stress}]" +
+               "}";
+    }
+
+    private static string Escape(string text) => text.Replace("\\", "\\\\").Replace("\"", "\\\"");
+
+    private static string Page() => """
+        <!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Angry Garden — Debug</title>
+        <style>
+        body{font:14px/1.4 system-ui,sans-serif;background:#14181c;color:#e6edf3;margin:24px;max-width:760px}
+        h1{font-size:18px;margin:0 0 16px}
+        section{background:#1c2228;border:1px solid #2b333b;border-radius:8px;padding:12px 16px;margin-bottom:12px}
+        label{display:flex;align-items:center;gap:8px;margin:6px 0}
+        input[type=number]{width:110px;background:#0f1316;color:#e6edf3;border:1px solid #333c45;border-radius:4px;padding:4px 6px}
+        button{background:#2d6a4f;color:#fff;border:0;border-radius:5px;padding:6px 12px;cursor:pointer}
+        button:hover{background:#357a5b}
+        .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+        .plant{display:flex;justify-content:space-between;border-bottom:1px solid #262e36;padding:4px 0}
+        .val{color:#7ee2a8;font-variant-numeric:tabular-nums}
+        .err{color:#ff7b72}
+        </style></head><body>
+        <h1>Angry Garden — отладка (только локально)</h1>
+        <section><div class="row">
+          <button onclick="cmd('start')">Старт раунда</button>
+          <button onclick="cmd('reset')">Сброс</button>
+          <span id="status">…</span>
+        </div></section>
+        <section>
+          <label><input type="checkbox" id="stress" onchange="cmd('stress='+(this.checked?1:0))"> Стресс растений включён</label>
+          <div class="row">Скорость роста стресса, %/с <input type="number" id="rate" step="0.1" min="0" value="1">
+            <button onclick="cmd('stressRate='+document.getElementById('rate').value)">Применить</button></div>
+          <div class="row">Осталось секунд <input type="number" id="timer" step="1" min="0" value="300">
+            <button onclick="cmd('timer='+document.getElementById('timer').value)">Выставить</button></div>
+        </section>
+        <section>
+          <label><input type="checkbox" id="water" onchange="cmd('water='+(this.checked?1:0))"> Water_Spawner активен</label>
+          <label><input type="checkbox" id="rain" onchange="cmd('rain='+(this.checked?1:0))"> Дождь активен</label>
+        </section>
+        <section><div id="plants"></div></section>
+        <script>
+        const $ = id => document.getElementById(id);
+        async function cmd(q){ try{ await fetch('/api/set?'+q); refresh(); }catch(e){ $('status').textContent='нет связи с игрой'; } }
+        async function refresh(){
+          try{
+            const s = await (await fetch('/api/state')).json();
+            $('status').textContent = s.running ? 'раунд идёт' : 'раунд не запущен';
+            $('timer').value = Math.round(s.remaining);
+            $('stress').checked = s.stressEnabled;
+            $('water').checked = s.water;
+            $('rain').checked = s.rain;
+            $('plants').innerHTML = s.plants.map(p => `<div class="plant"><span>${p.name}</span><span class="val">${p.value}%</span></div>`).join('');
+          }catch(e){ $('status').textContent='нет связи с игрой'; $('status').className='err'; }
+        }
+        setInterval(refresh, 1000); refresh();
+        </script></body></html>
+        """;
+}

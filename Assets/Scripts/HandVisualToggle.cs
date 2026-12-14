@@ -3,45 +3,49 @@ using UnityEngine;
 using UnityEngine.XR;
 
 /// <summary>
-/// Shows the official Quest controller models on the XR controllers, and swaps them for
-/// hand meshes when the player puts the controllers down and uses hands.
-/// Visual-only: no interaction logic is touched.
+/// Visual-only: shows the hand meshes while the headset reports hand tracking, and hides them
+/// when the player uses controllers. Never touches interaction logic.
 /// </summary>
 public sealed class HandVisualToggle : MonoBehaviour
 {
-    [SerializeField] private GameObject leftControllerVisual;
-    [SerializeField] private GameObject rightControllerVisual;
     [SerializeField] private GameObject leftHandVisual;
     [SerializeField] private GameObject rightHandVisual;
+    [SerializeField] private GameObject leftControllerVisual;
+    [SerializeField] private GameObject rightControllerVisual;
 
-    private bool handsMode;
-    private bool logged;
-    private bool leftVisible;
-    private bool rightVisible;
-    private readonly System.Collections.Generic.List<InputDevice> devices = new();
+    private readonly List<InputDevice> devices = new();
+    private bool? handsOn;
+    private bool? leftVisible;
+    private bool? rightVisible;
 
     private void Awake()
     {
-        // Hide the hands until tracking actually reports hand data.
-        if (leftHandVisual != null) leftHandVisual.SetActive(false);
-        if (rightHandVisual != null) rightHandVisual.SetActive(false);
+        // Hidden until the runtime reports actual hand tracking (Editor simulator included).
+        Apply(ref leftVisible, leftHandVisual, false);
+        Apply(ref rightVisible, rightHandVisual, false);
     }
 
+    // Visual-only: shows the hands while the headset reports hand tracking (visible hands) and hides
+    // them when controllers are used. No interaction logic here; the rig keeps its controller interactors.
     private void Update()
     {
         var hands = HasHand(XRNode.LeftHand) || HasHand(XRNode.RightHand);
-        if (hands != handsMode)
+        if (hands != handsOn)
         {
-            handsMode = hands;
-            if (leftHandVisual != null) leftHandVisual.SetActive(hands);
-            if (rightHandVisual != null) rightHandVisual.SetActive(hands);
-            if (!logged) { Debug.Log($"[Hands] Hands mode {(hands ? "ON" : "OFF")}."); logged = true; }
+            handsOn = hands;
+            Debug.Log($"[Hands] Hands mode {(hands ? "ON" : "OFF")}.");
         }
 
-        // Controllers are usually put down in hands mode; keep their models off while not tracked.
-        SetVisible(ref leftVisible, leftControllerVisual, !hands || HasController(XRNode.LeftHand));
-        SetVisible(ref rightVisible, rightControllerVisual, !hands || HasController(XRNode.RightHand));
+        Apply(ref leftVisible, leftHandVisual, hands);
+        Apply(ref rightVisible, rightHandVisual, hands);
+
+        // Controller models are shown when they are tracked and the player is not in hands mode.
+        Apply(ref leftControllerVisible, leftControllerVisual, !hands && HasController(XRNode.LeftHand));
+        Apply(ref rightControllerVisible, rightControllerVisual, !hands && HasController(XRNode.RightHand));
     }
+
+    private bool? leftControllerVisible;
+    private bool? rightControllerVisible;
 
     private bool HasHand(XRNode node)
     {
@@ -49,12 +53,10 @@ public sealed class HandVisualToggle : MonoBehaviour
         SubsystemManager.GetDevices(devices);
         foreach (var device in devices)
         {
-            if (!device.isValid)
-                continue;
-            if ((device.characteristics & InputDeviceCharacteristics.HandTracking) == 0)
+            if (!device.isValid || (device.characteristics & InputDeviceCharacteristics.HandTracking) == 0)
                 continue;
             var isLeft = (device.characteristics & InputDeviceCharacteristics.Left) != 0;
-            if ((isLeft && node == XRNode.LeftHand) || (!isLeft && node == XRNode.RightHand))
+            if (isLeft == (node == XRNode.LeftHand))
                 return true;
         }
 
@@ -67,7 +69,7 @@ public sealed class HandVisualToggle : MonoBehaviour
         return device.isValid && (device.characteristics & InputDeviceCharacteristics.Controller) != 0;
     }
 
-    private static void SetVisible(ref bool state, GameObject visual, bool visible)
+    private static void Apply(ref bool? state, GameObject visual, bool visible)
     {
         if (visual == null || state == visible)
             return;

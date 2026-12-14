@@ -9,7 +9,6 @@ using UnityEngine.XR.Management;
 /// </summary>
 public static class EnableOpenXRStandalone
 {
-    [MenuItem("Angry Garden/Включить OpenXR для PC (Standalone)")]
     public static void Run()
     {
         if (EditorApplication.isPlaying)
@@ -41,7 +40,5 @@ public static class EnableOpenXRStandalone
         AssetDatabase.SaveAssets();
         Debug.Log($"[XR] Standalone loaders: {string.Join(", ", settings.Manager.loaders.ConvertAll(loader => loader != null ? loader.name : "null"))}");
     }
-
-    [MenuItem("Angry Garden/Включить OpenXR для PC (Standalone)", true)]
     public static bool RunValidate() => !EditorApplication.isPlaying;
 }

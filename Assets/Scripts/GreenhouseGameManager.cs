@@ -24,8 +24,14 @@ public sealed class GreenhouseGameManager : MonoBehaviour
     private bool paused;
     private int lastLoggedSecond = -1;
 
+    public static GreenhouseGameManager Instance { get; private set; }
+    public bool IsRunning => running;
+    public float RemainingSeconds => remaining;
+    public float RoundDuration => roundDuration;
+
     private void Awake()
     {
+        Instance = this;
         if (timerText != null) timerText.gameObject.SetActive(false);
         if (plants == null || plants.Length == 0)
             plants = FindObjectsByType<PlantStress>();
@@ -164,6 +170,40 @@ public sealed class GreenhouseGameManager : MonoBehaviour
         if (debugSettingsPanel != null) debugSettingsPanel.SetActive(false);
         if (menuPanel != null) menuPanel.SetActive(true);
         Debug.Log("[GameFlow] Developer settings closed.");
+    }
+
+    /// <summary>Debug console hooks: change the round live without touching the scene.</summary>
+    public void SetStressRate(float rate)
+    {
+        foreach (var plant in plants)
+            if (plant != null) plant.SetStressRate(rate);
+        Debug.Log($"[DebugSettings] Stress rate = {rate:0.00}%/s.");
+    }
+
+    public void SetTimeRemaining(float seconds)
+    {
+        if (!running) return;
+        remaining = Mathf.Clamp(seconds, 0f, roundDuration);
+        lastLoggedSecond = -1;
+        if (timerText != null) timerText.text = FormatTime(remaining);
+    }
+
+    public void StartRound()
+    {
+        if (running) return;
+        StartGame();
+    }
+
+    public void ResetRound()
+    {
+        foreach (var plant in plants)
+            if (plant != null)
+            {
+                plant.IsGameRunning = false;
+                plant.ResetStress(50f);
+            }
+        ShowMenu();
+        Debug.Log("[DebugSettings] Round reset.");
     }
 
     private static string DifficultyName(GameDifficulty value) => value switch

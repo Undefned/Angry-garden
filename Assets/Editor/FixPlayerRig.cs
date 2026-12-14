@@ -10,7 +10,6 @@ using UnityEngine;
 /// </summary>
 public static class FixPlayerRig
 {
-    [MenuItem("Angry Garden/Починить игрока (XR Origin + локомоция)")]
     public static void Run()
     {
         const string scenePath = "Assets/Scenes/main.unity";
@@ -65,7 +64,5 @@ public static class FixPlayerRig
         AssetDatabase.SaveAssets();
         Debug.Log($"[PlayerRig] Active rig: {origin.name}, camera: {(camera != null ? camera.name : "none")}, rig active: {origin.activeInHierarchy}");
     }
-
-    [MenuItem("Angry Garden/Починить игрока (XR Origin + локомоция)", true)]
     public static bool RunValidate() => !EditorApplication.isPlaying;
 }

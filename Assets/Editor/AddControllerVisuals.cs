@@ -14,8 +14,6 @@ public static class AddControllerVisuals
     private const string RigName = "XR Origin (XR Rig)";
     private const string LeftPrefab = "Assets/Samples/XR Interaction Toolkit/3.5.1/Hands Interaction Demo/Prefabs/LeftHandQuestVisual.prefab";
     private const string RightPrefab = "Assets/Samples/XR Interaction Toolkit/3.5.1/Hands Interaction Demo/Prefabs/RightHandQuestVisual.prefab";
-
-    [MenuItem("Angry Garden/Добавить визуальные контроллеры")]
     public static void Run()
     {
         if (EditorApplication.isPlaying)
@@ -107,7 +105,5 @@ public static class AddControllerVisuals
 
         return null;
     }
-
-    [MenuItem("Angry Garden/Добавить визуальные контроллеры", true)]
     public static bool RunValidate() => !EditorApplication.isPlaying;
 }
