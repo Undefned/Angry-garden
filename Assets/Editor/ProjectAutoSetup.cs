@@ -11,7 +11,7 @@ using UnityEngine.XR.Management;
 [InitializeOnLoad]
 public static class ProjectAutoSetup
 {
-    private const string DoneKey = "AngryGarden.AutoSetup.v5";
+    private const string DoneKey = "AngryGarden.AutoSetup.v6";
     private const string RigName = "XR Origin (XR Rig)";
     private const string SimulatorName = "XR Device Simulator";
 
@@ -41,11 +41,12 @@ public static class ProjectAutoSetup
             AssetDatabase.SaveAssets();
         }
 
-        // Default desktop controls: XR Device Simulator (Space/G/LMB, controllers, grabbing).
+        // Default desktop controls: XR Device Simulator is NOT used in the PC mouse+WASD mode.
+        // It stays in the scene, disabled, for the browser "VR-контроллеры" switch.
         var simulator = GameObject.Find(SimulatorName);
         if (simulator != null)
         {
-            simulator.SetActive(true);
+            simulator.SetActive(false);
             EditorUtility.SetDirty(simulator);
         }
 

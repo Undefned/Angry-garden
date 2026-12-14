@@ -102,7 +102,7 @@ public static class AddHandsRig
                 if (behaviour == null)
                     continue;
                 var typeName = behaviour.GetType().Name;
-                if (typeName.Contains("Affordance") || behaviour is UnityEngine.XR.Interaction.Toolkit.Interactors.IInteractor)
+                if (typeName.Contains("Affordance") || behaviour is UnityEngine.XR.Interaction.Toolkit.Interactors.IXRInteractor)
                     Undo.DestroyObjectImmediate(behaviour);
             }
         }

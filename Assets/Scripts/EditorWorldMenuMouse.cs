@@ -25,6 +25,11 @@ public sealed class EditorWorldMenuMouse : MonoBehaviour
         if (!Mouse.current.leftButton.wasPressedThisFrame)
             return;
 
+        // Desktop crosshair/PC mode is handled by DesktopUiRaycaster; this legacy fallback only
+        // runs when the desktop input mode is not present (e.g. old scenes).
+        if (DesktopInputMode.Instance != null)
+            return;
+
         var ray = viewCamera.ScreenPointToRay(Mouse.current.position.ReadValue());
         var eventData = new PointerEventData(EventSystem.current);
         eventData.position = Mouse.current.position.ReadValue();

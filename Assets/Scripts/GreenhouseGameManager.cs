@@ -26,6 +26,7 @@ public sealed class GreenhouseGameManager : MonoBehaviour
 
     public static GreenhouseGameManager Instance { get; private set; }
     public bool IsRunning => running;
+    public bool IsPaused => paused;
     public float RemainingSeconds => remaining;
     public float RoundDuration => roundDuration;
 
@@ -43,6 +44,7 @@ public sealed class GreenhouseGameManager : MonoBehaviour
 
     private void Update()
     {
+        // Pause on desktop: F1 (F2 is input mode switch, Esc belongs to the XR Device Simulator).
         // Escape is reserved for XR Device Simulator (Stop Manipulation).
         // F1 toggles the desktop pause menu without breaking simulator controller rotation.
         if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.f1Key.wasPressedThisFrame)
@@ -137,6 +139,13 @@ public sealed class GreenhouseGameManager : MonoBehaviour
         Time.timeScale = paused ? 0f : 1f;
         if (pausePanel != null) pausePanel.SetActive(paused);
         Debug.Log($"[GameFlow] {(paused ? "Paused" : "Resumed")}.");
+    }
+
+    /// <summary>HUD button target: pause from the HUD, never back into a round from another state.</summary>
+    public void PauseGame()
+    {
+        if (!running || paused) return;
+        TogglePause();
     }
 
     public void ResumeGame()

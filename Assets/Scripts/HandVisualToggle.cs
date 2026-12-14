@@ -36,12 +36,15 @@ public sealed class HandVisualToggle : MonoBehaviour
             Debug.Log($"[Hands] Hands mode {(hands ? "ON" : "OFF")}.");
         }
 
-        Apply(ref leftVisible, leftHandVisual, hands);
-        Apply(ref rightVisible, rightHandVisual, hands);
+        // Hands are visible purely when tracked; desktop PC mode hides them too.
+        Apply(ref leftVisible, leftHandVisual, hands && !DesktopInputMode.IsDesktopMode);
+        Apply(ref rightVisible, rightHandVisual, hands && !DesktopInputMode.IsDesktopMode);
 
         // Controller models are shown when they are tracked and the player is not in hands mode.
-        Apply(ref leftControllerVisible, leftControllerVisual, !hands && HasController(XRNode.LeftHand));
-        Apply(ref rightControllerVisible, rightControllerVisual, !hands && HasController(XRNode.RightHand));
+        // Desktop PC mode never shows controllers (crosshair instead).
+        var showControllers = !hands && !DesktopInputMode.IsDesktopMode;
+        Apply(ref leftControllerVisible, leftControllerVisual, showControllers && HasController(XRNode.LeftHand));
+        Apply(ref rightControllerVisible, rightControllerVisual, showControllers && HasController(XRNode.RightHand));
     }
 
     private bool HasHand(XRNode node)

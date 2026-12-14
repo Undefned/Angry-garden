@@ -1,6 +1,4 @@
-using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Threading;
@@ -8,7 +6,7 @@ using UnityEngine;
 
 /// <summary>
 /// In-game developer console served over HTTP on localhost, so parameters can be changed live
-/// while the game runs (Editor or headset). Opened in a browser: http://localhost:8787/
+/// while the game runs (Editor or headset build). Opened in a browser: http://localhost:8787/
 /// This is a development tool; it is not shown inside the game UI.
 /// </summary>
 public sealed class DebugConsoleServer : MonoBehaviour
@@ -27,6 +25,38 @@ public sealed class DebugConsoleServer : MonoBehaviour
     {
         if (startOnAwake)
             StartServer();
+        EnsureDesktopMode();
+        AttachStressBars();
+    }
+
+    /// <summary>Adds a placeholder thermometer bar above every plant (runtime only, no scene edits).</summary>
+    private static void AttachStressBars()
+    {
+        foreach (var plant in FindObjectsByType<PlantStress>(FindObjectsInactive.Exclude))
+        {
+            if (plant == null) continue;
+            if (plant.GetComponent<PlantStressBar>() != null) continue;
+            var bar = plant.gameObject.AddComponent<PlantStressBar>();
+            // The bar offset is in the plant's local space; place it slightly above the plant.
+            var serialized = new SerializedObject(bar);
+            serialized.FindProperty("plant").objectReferenceValue = plant;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+    }
+
+    /// <summary>Guarantees the desktop input-mode selector exists in the scene (Editor/PC dev builds).</summary>
+    private static void EnsureDesktopMode()
+    {
+#if UNITY_ANDROID
+        return;
+#else
+        if (DesktopInputMode.Instance != null || FindAnyObjectByType<DesktopInputMode>() != null)
+            return;
+        var go = new GameObject("Desktop Input Mode");
+        go.AddComponent<DesktopInputMode>();
+        go.AddComponent<DesktopCrosshair>();
+        go.AddComponent<DesktopUiRaycaster>();
+#endif
     }
 
     private void OnDestroy() => StopServer();
@@ -43,7 +73,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
             listener.Prefixes.Add($"http://localhost:{port}/");
             listener.Start();
         }
-        catch (Exception exception)
+        catch (System.Exception exception)
         {
             Debug.LogWarning($"[DebugConsole] Не удалось запустить http://localhost:{port}/ — {exception.Message}");
             return;
@@ -71,7 +101,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
             catch { break; }
 
             try { Handle(context); }
-            catch (Exception exception) { Debug.LogWarning($"[DebugConsole] {exception.Message}"); }
+            catch (System.Exception exception) { Debug.LogWarning($"[DebugConsole] {exception.Message}"); }
             finally { try { context.Response.Close(); } catch { /* ignored */ } }
         }
     }
@@ -89,25 +119,29 @@ public sealed class DebugConsoleServer : MonoBehaviour
 
         if (path == "/api/state")
         {
-            context.Response.Headers["Cache-Control"] = "no-store";
-            Write(context, Json(cachedState), "application/json; charset=utf-8");
+            Write(context, cachedState, "application/json; charset=utf-8");
             return;
         }
 
         if (path == "/api/set")
         {
-            context.Response.Headers["Cache-Control"] = "no-store";
             var query = request.QueryString;
             foreach (var key in query.AllKeys)
                 EnqueueSet(key, query[key]);
-            Write(context, Json(cachedState), "application/json; charset=utf-8");
+            Write(context, cachedState, "application/json; charset=utf-8");
             return;
         }
 
-        if (path == "/api/start" || path == "/api/reset")
+        if (path == "/api/start" || path == "/api/reset" || path == "/api/pause")
         {
-            context.Response.Headers["Cache-Control"] = "no-store";
-            EnqueueSet(path == "/api/start" ? "start" : "reset", "1");
+            EnqueueSet(path == "/api/start" ? "start" : path == "/api/pause" ? "pause" : "reset", "1");
+            Write(context, "{\"ok\":true}", "application/json; charset=utf-8");
+            return;
+        }
+
+        if (path == "/api/input")
+        {
+            EnqueueSet("input", request.QueryString["mode"] ?? "desktop");
             Write(context, "{\"ok\":true}", "application/json; charset=utf-8");
             return;
         }
@@ -124,13 +158,11 @@ public sealed class DebugConsoleServer : MonoBehaviour
         context.Response.OutputStream.Write(bytes, 0, bytes.Length);
     }
 
-    private static string Json(string body) => body;
-
     // ---- commands -------------------------------------------------------
     // Web requests arrive on the server thread; Unity objects are only touched on the main thread.
 
     private readonly Queue<(string key, string value)> pending = new();
-    private string cachedState = "{\"running\":false,\"remaining\":0,\"stressEnabled\":false,\"water\":false,\"rain\":false,\"plants\":[]}";
+    private string cachedState = "{\"running\":false,\"paused\":false,\"remaining\":0,\"stressEnabled\":false,\"water\":false,\"rain\":false,\"plants\":[]}";
     private float nextStateRefresh;
 
     private void EnqueueSet(string key, string value)
@@ -173,11 +205,11 @@ public sealed class DebugConsoleServer : MonoBehaviour
                     plant.SetStressEnabled(value == "1");
                 break;
             case "stressRate":
-                if (game != null && float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var rate))
+                if (game != null && float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rate))
                     game.SetStressRate(rate);
                 break;
             case "timer":
-                if (game != null && float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
+                if (game != null && float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds))
                     game.SetTimeRemaining(seconds);
                 break;
             case "water":
@@ -189,11 +221,20 @@ public sealed class DebugConsoleServer : MonoBehaviour
                     rainParticles.SetActive(value == "1");
                 break;
             case "start":
-                if (game != null && game.IsRunning) game?.TogglePause();
-                else game?.StartRound();
+                game?.StartRound();
+                break;
+            case "pause":
+                game?.TogglePause();
                 break;
             case "reset":
                 game?.ResetRound();
+                break;
+            case "input":
+                var mode = DesktopInputMode.Instance;
+                if (mode != null)
+                    mode.SetDesktopControls(value == "desktop");
+                else
+                    Debug.Log("[DebugConsole] DesktopInputMode не найден в сцене.");
                 break;
         }
 
@@ -207,11 +248,13 @@ public sealed class DebugConsoleServer : MonoBehaviour
     {
         var game = GreenhouseGameManager.Instance;
         var plants = FindPlants();
-        var stress = string.Join(",", Array.ConvertAll(plants, plant =>
-            $"{{name:\"{Escape(plant.name)}\",value:{plant.Stress.ToString("0.0", CultureInfo.InvariantCulture)}}}"));
+        var stress = string.Join(",", System.Array.ConvertAll(plants, plant =>
+            $"{{name:\"{Escape(plant.name)}\",value:{plant.Stress.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}}}"));
         return "{" +
                $"\"running\":{(game != null && game.IsRunning ? "true" : "false")}," +
-               $"\"remaining\":{(game != null ? game.RemainingSeconds.ToString("0.0", CultureInfo.InvariantCulture) : "0")}," +
+               $"\"paused\":{(game != null && game.IsPaused ? "true" : "false")}," +
+               $"\"desktopMode\":{(DesktopInputMode.IsDesktopMode ? "true" : "false")}," +
+               $"\"remaining\":{(game != null ? game.RemainingSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : "0")}," +
                $"\"stressEnabled\":{(plants.Length > 0 && plants[0].StressEnabled ? "true" : "false")}," +
                $"\"water\":{(waterSpawner != null && waterSpawner.activeSelf ? "true" : "false")}," +
                $"\"rain\":{(rainParticles != null && rainParticles.activeSelf ? "true" : "false")}," +
@@ -238,10 +281,15 @@ public sealed class DebugConsoleServer : MonoBehaviour
         "</style></head><body>" +
         "<h1>Angry Garden - отладка (только локально)</h1>" +
         "<section><div class=\"row\">" +
-        "<button onclick=\"fetch('/api/start',{method:'POST',cache:'no-store'}).then(refresh)\">Старт / Пауза</button>" +
+        "<button onclick=\"fetch('/api/start',{method:'POST',cache:'no-store'}).then(refresh)\">Старт</button>" +
+        "<button onclick=\"fetch('/api/pause',{method:'POST',cache:'no-store'}).then(refresh)\">Пауза</button>" +
         "<button onclick=\"fetch('/api/reset',{method:'POST',cache:'no-store'}).then(refresh)\">Сброс</button>" +
         "<span id=\"status\">...</span>" +
         "</div></section>" +
+        "<section><div class=\"row\"><b>Управление (ПК, редактор):</b>" +
+        "<button onclick=\"fetch('/api/input?mode=desktop',{method:'POST',cache:'no-store'}).then(refresh)\">Мышь+WASD</button>" +
+        "<button onclick=\"fetch('/api/input?mode=vr',{method:'POST',cache:'no-store'}).then(refresh)\">VR-контроллеры</button>" +
+        "<span id=\"input\"></span></div></section>" +
         "<section>" +
         "<label><input type=\"checkbox\" id=\"stress\" onchange=\"cmd('stress='+(this.checked?1:0))\"> Стресс растений включён</label>" +
         "<div class=\"row\">Скорость роста стресса, %/с <input type=\"number\" id=\"rate\" step=\"0.1\" min=\"0\" value=\"1\">" +
@@ -260,7 +308,8 @@ public sealed class DebugConsoleServer : MonoBehaviour
         "async function refresh(){" +
         "  try{" +
         "    const s = await (await fetch('/api/state',{cache:'no-store'})).json();" +
-        "    $('status').textContent = s.running ? 'раунд идёт' : 'раунд не запущен';" +
+        "    $('status').textContent = s.running ? (s.paused ? 'пауза' : 'раунд идёт') : 'раунд не запущен';" +
+        "    $('input').textContent = 'сейчас: ' + (s.desktopMode ? 'мышь+WASD' : 'VR-контроллеры');" +
         "    $('timer').value = Math.round(s.remaining);" +
         "    $('stress').checked = s.stressEnabled;" +
         "    $('water').checked = s.water;" +
