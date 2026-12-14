@@ -40,6 +40,7 @@ public sealed class DesktopUiRaycaster : MonoBehaviour
             ? new Vector2(Screen.width * 0.5f, Screen.height * 0.5f)
             : Mouse.current.position.ReadValue();
 
+        // While playing the point is on the crosshair; in menus pause/results the cursor is used.
         var button = FindButton(screenPosition);
         if (button == null)
             return;
