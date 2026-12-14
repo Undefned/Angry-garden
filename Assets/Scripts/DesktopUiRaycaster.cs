@@ -25,8 +25,20 @@ public sealed class DesktopUiRaycaster : MonoBehaviour
     private void Start()
     {
         if (viewCamera == null) viewCamera = ResolveViewCamera();
-        Debug.Log($"[DesktopUI] Старт. viewCamera={(viewCamera != null ? viewCamera.name + " @" + viewCamera.transform.position.ToString("F2") : "NULL")} screen={Screen.width}x{Screen.height}");
         LogCameraSetup();
+
+        // Proves whether the center ray reaches the visible canvas at all (one shot at start).
+        if (viewCamera != null)
+        {
+            var center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            var ray = viewCamera.ScreenPointToRay(center);
+            if (Physics.Raycast(ray, out var hit, 30f, ~0, QueryTriggerInteraction.Ignore))
+                Debug.Log($"[DesktopUI] Старт: физический луч центра попал в '{hit.collider.name}' (родитель '{hit.collider.transform.parent?.name}') на {hit.distance:0.00} м.");
+            else
+                Debug.Log("[DesktopUI] Старт: физический луч центра ни во что не попал (иначе UI без коллайдеров).");
+            var c = FindButton(center);
+            Debug.Log($"[DesktopUI] Старт: кнопка под центром {(c != null ? c.name : "не найдена")}.");
+        }
     }
 
     private void Update()
@@ -44,7 +56,12 @@ public sealed class DesktopUiRaycaster : MonoBehaviour
     /// <summary>One-line camera/canvas report at start.</summary>
     private void LogCameraSetup()
     {
-        if (viewCamera == null) return;
+        if (viewCamera == null)
+        {
+            Debug.Log("[DesktopUI] Нет камеры (viewCamera) — клик невозможен.");
+            return;
+        }
+        Debug.Log($"[DesktopUI] Старт. viewCamera={viewCamera.name} screen={Screen.width}x{Screen.height}");
         Debug.Log($"[DesktopUI] Камера '{viewCamera.name}' en={viewCamera.enabled} pos={viewCamera.transform.position.ToString("F2")} fwd={viewCamera.transform.forward.ToString("F2")} fov={viewCamera.fieldOfView} px={viewCamera.pixelRect}");
         foreach (var canvas in FindObjectsByType<Canvas>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
         {
