@@ -12,9 +12,9 @@ public sealed class LampLever : MonoBehaviour
 {
     [SerializeField] private float lampDuration = 10f;
     [SerializeField] private float neonCarePerSecond = 12f;
-    [SerializeField] private float pullAngle = -35f;
-    [Tooltip("Ось вращения рычага в локальных координатах объекта (Z = вперёд/назад, 'на себя').")]
-    [SerializeField] private Vector3 pullAxisLocal = Vector3.forward;
+    [SerializeField] private float pullAngle = 50f;
+    [Tooltip("Ось вращения рычага в локальных координатах объекта (Y = третья ось; знак меняется знаком pullAngle).")]
+    [SerializeField] private Vector3 pullAxisLocal = Vector3.up;
 
     [Header("Лампа")]
     [SerializeField] private Color lampColor = new(1f, 0.84f, 0.62f);

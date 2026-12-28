@@ -231,6 +231,13 @@ public sealed class DesktopLocomotionController : MonoBehaviour
             return;
         var target = headTransform.position + headTransform.forward * grabHoldDistance;
         grabbed.transform.position = Vector3.Lerp(grabbed.transform.position, target, 20f * Time.deltaTime);
+        // Flashlight and hose are aimed: the model turns to face where the player looks.
+        if (grabbed.GetComponent<NoPhysicsGrab>() != null)
+        {
+            var forward = headTransform.forward;
+            var up = Mathf.Abs(Vector3.Dot(forward, Vector3.up)) > 0.98f ? Vector3.forward : Vector3.up;
+            grabbed.transform.rotation = Quaternion.Slerp(grabbed.transform.rotation, Quaternion.LookRotation(forward, up), 15f * Time.deltaTime);
+        }
     }
 
     private void ReleaseGrab()

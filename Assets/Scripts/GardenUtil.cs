@@ -107,12 +107,17 @@ public static class GardenUtil
             if (hit.collider.GetComponentInParent<Camera>() != null) continue;
             if (hit.distance < best) best = hit.distance;
         }
-        if (best == float.MaxValue) return false;
+        if (best == float.MaxValue)
+        {
+            Debug.LogWarning($"[Garden] Под '{target.name}' не найдена поверхность — объект остался на месте.");
+            return false;
+        }
 
         var surfaceY = origin.y - best;
-        var delta = surfaceY + gap - bounds.min.y;
+        var delta = surfaceY + gap - bounds.min.y; // negative = must move down
         if (Mathf.Abs(delta) > 0.0005f)
-            target.position += Vector3.down * delta;
+            target.position += Vector3.up * delta;
+        Debug.Log($"[Garden] '{target.name}' опущен на поверхность y={surfaceY:F2} (низ был {bounds.min.y:F2}).");
         return true;
     }
 

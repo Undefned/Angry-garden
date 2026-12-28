@@ -14,8 +14,8 @@ public sealed class CaterpillarSpawner : MonoBehaviour
     [SerializeField] private int initialCount = 5;
     [SerializeField] private int maxAlive = 5;
     [SerializeField] private float respawnInterval = 30f;
-    [SerializeField, Range(0.1f, 1.2f)] private float rimRadiusFactor = 0.85f;
-    [SerializeField] private float spawnHeight = 0.03f;
+    [SerializeField, Range(0.1f, 1.2f)] private float rimRadiusFactor = 0.75f;
+    [SerializeField] private float spawnHeight = -0.02f;
 
     private GameObject template;
     private Vector3 templateScale = Vector3.one;

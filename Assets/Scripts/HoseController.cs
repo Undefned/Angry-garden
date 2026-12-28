@@ -1,23 +1,27 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
 /// Water hose (vr.blend):
-/// - the lance/hose is grabbable (tight colliders, kinematic until grabbed so it never bounces off
-///   the table or floats);
-/// - the flexible hose is parented to the grabbed part (and, for a skinned hose, its skeleton root
-///   too) so the nozzle and the hose move together;
-/// - the existing Water_Spawner keeps the position the scene author gave it at the nozzle, but is
-///   expressed relative to the grabbed part so it follows the hose;
-/// - water always flies where the player looks (camera forward), not along the model axis;
+/// - the lance "Hose | Lance" is grabbable (tight colliders, always kinematic — NoPhysicsGrab);
+/// - the skinned hose "Hose | Flexible" (bone chain Hose_00..Hose_31) is driven procedurally like a
+///   snake: it always connects the dock end (fixed at its rest position) with the lance, sagging
+///   under its own weight; when the lance is moved, the hose bends after it;
+/// - the existing Water_Spawner keeps the position the scene author gave it at the nozzle (relative
+///   to the lance) so it follows the hose;
+/// - desktop: water flies where the player looks (camera forward); VR: along the lance axis (hand aim);
 /// - water flows constantly while the round is running (no tap).
 /// </summary>
 public sealed class HoseController : MonoBehaviour
 {
-    [Tooltip("Дополнительная скорость капель вдоль взгляда игрока, м/с (гравитация действует сама).")]
+    [Tooltip("Дополнительная скорость капель вдоль направления потока, м/с (гравитация действует сама).")]
     [SerializeField] private float flowSpeed = 0.8f;
 
     [Tooltip("Если Water_Spawner в сцене стоит не дальше этого расстояния от шланга, его позиция считается соплом.")]
     [SerializeField] private float authoredSpawnerSnapDistance = 0.8f;
+
+    [Tooltip("Максимальная провислость шланга, м.")]
+    [SerializeField] private float maxDroop = 0.9f;
 
     private Transform lance;
     private Transform flexible;
@@ -28,6 +32,17 @@ public sealed class HoseController : MonoBehaviour
     private Vector3 localSpawnOffset;
     private bool ready;
     private bool logged;
+
+    // Snake hose: bone chain driven along a quadratic Bezier from the dock to the lance.
+    private Transform[] hoseChain;
+    private Vector3[] restPositions;
+    private Quaternion[] restRotations;
+    private Vector3[] restDirections;
+    private float[] cumulativeLengths;
+    private float hoseLength;
+    private Vector3 dockPoint;
+    private Vector3 attachLocal;
+    private readonly List<Vector3> curvePoints = new();
 
     public void Init(Transform lanceTransform, Transform flexibleHose, WaterSpawner waterSpawner)
     {
@@ -55,9 +70,12 @@ public sealed class HoseController : MonoBehaviour
 
         var authoredSpawnerPosition = spawner.transform.position;
 
+        // Must be done before the lance is detached: rest pose of the bone chain is captured here.
+        SetupSnakeHose();
+
         if (grabRoot != null)
         {
-            // Grab support: tight colliders, kinematic until grabbed.
+            // Grab support: tight colliders, always kinematic.
             GardenUtil.DetachToRoot(grabRoot);
             GardenUtil.AddBoxColliderFromRenderers(grabRoot.gameObject);
             body = GardenUtil.EnsureRigidbody(grabRoot.gameObject, true, 0.5f);
@@ -65,12 +83,14 @@ public sealed class HoseController : MonoBehaviour
             var grab = GardenUtil.EnsureGrab(grabRoot.gameObject);
             grab.throwOnDetach = false;
             grab.selectExited.AddListener(OnReleased);
-            AttachFlexible();
         }
         else
         {
-            Debug.LogWarning($"[Hose] У 'Hose | Lance' и 'Hose | Flexible' нет мешей — шланг нельзя взять в руку, вода идёт из позиции Water_Spawner.");
+            Debug.LogWarning("[Hose] У 'Hose | Lance' и 'Hose | Flexible' нет мешей — шланг нельзя взять в руку, вода идёт из позиции Water_Spawner.");
         }
+
+        // If the hose is a plain mesh (not skinned), it can only follow the lance rigidly.
+        if (hoseChain == null) AttachFlexibleRigidly();
 
         WaterSpawner.IgnoredRoots.Add(anchor);
         var rig = GameObject.Find("XR Origin (XR Rig)");
@@ -113,25 +133,116 @@ public sealed class HoseController : MonoBehaviour
                t.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length > 0;
     }
 
-    private void AttachFlexible()
+    // ---- snake hose -----------------------------------------------------
+
+    private void SetupSnakeHose()
+    {
+        if (flexible == null) return;
+        var skinned = flexible.GetComponent<SkinnedMeshRenderer>();
+        if (skinned == null) skinned = flexible.GetComponentInChildren<SkinnedMeshRenderer>(true);
+        if (skinned == null || skinned.bones == null || skinned.bones.Length < 2) return;
+
+        var boneSet = new HashSet<Transform>(skinned.bones);
+        var root = skinned.rootBone != null ? skinned.rootBone : skinned.bones[0];
+        if (root == null) return;
+
+        var chain = new List<Transform> { root };
+        while (chain.Count < 128)
+        {
+            Transform next = null;
+            foreach (Transform child in chain[chain.Count - 1])
+            {
+                if (boneSet.Contains(child)) { next = child; break; }
+            }
+            if (next == null) break;
+            chain.Add(next);
+        }
+        if (chain.Count < 2) return;
+
+        hoseChain = chain.ToArray();
+        var count = hoseChain.Length;
+        restPositions = new Vector3[count];
+        restRotations = new Quaternion[count];
+        restDirections = new Vector3[count];
+        cumulativeLengths = new float[count];
+        for (var i = 0; i < count; i++)
+        {
+            restPositions[i] = hoseChain[i].position;
+            restRotations[i] = hoseChain[i].rotation;
+        }
+        hoseLength = 0f;
+        for (var i = 0; i < count; i++)
+        {
+            cumulativeLengths[i] = hoseLength;
+            if (i < count - 1)
+            {
+                var delta = restPositions[i + 1] - restPositions[i];
+                restDirections[i] = delta.sqrMagnitude > 1e-8f ? delta.normalized : Vector3.down;
+                hoseLength += delta.magnitude;
+            }
+        }
+        restDirections[count - 1] = restDirections[count - 2];
+        dockPoint = restPositions[0];
+
+        var follow = GardenUtil.Find("Hose | Follow");
+        var attachWorld = follow != null ? follow.position : restPositions[count - 1];
+        attachLocal = lance != null ? lance.InverseTransformPoint(attachWorld) : Vector3.zero;
+
+        skinned.updateWhenOffscreen = true;
+        Debug.Log($"[Hose] Змея: костей={count}, длина={hoseLength:0.00} м, док={dockPoint.ToString("F2")}, крепление на наконечнике local={attachLocal.ToString("F3")}, кость0='{hoseChain[0].name}', костьN='{hoseChain[count - 1].name}'.");
+    }
+
+    private void UpdateSnakeHose()
+    {
+        if (hoseChain == null || lance == null) return;
+        var count = hoseChain.Length;
+        var start = dockPoint;
+        var end = lance.TransformPoint(attachLocal);
+        var distance = Vector3.Distance(start, end);
+        if (distance < 0.001f) return;
+
+        // A slack rope sags: the more free length, the lower the curve dips (quadratic Bezier).
+        var slack = Mathf.Max(0f, hoseLength - distance);
+        var droop = Mathf.Min(slack * 0.45f + 0.06f, maxDroop);
+        var control = (start + end) * 0.5f + Vector3.down * (droop * 2f);
+
+        const int samples = 48;
+        curvePoints.Clear();
+        var lengths = new float[samples + 1];
+        for (var i = 0; i <= samples; i++)
+        {
+            var t = i / (float)samples;
+            var a = Vector3.Lerp(start, control, t);
+            var b = Vector3.Lerp(control, end, t);
+            var point = Vector3.Lerp(a, b, t);
+            curvePoints.Add(point);
+            lengths[i] = i == 0 ? 0f : lengths[i - 1] + Vector3.Distance(curvePoints[i - 1], point);
+        }
+        var curveLength = Mathf.Max(0.0001f, lengths[samples]);
+
+        var cursor = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var targetLength = cumulativeLengths[i] / Mathf.Max(0.0001f, hoseLength) * curveLength;
+            while (cursor < samples - 1 && lengths[cursor + 1] < targetLength) cursor++;
+            var segment = Mathf.Max(0.00001f, lengths[cursor + 1] - lengths[cursor]);
+            var fraction = Mathf.Clamp01((targetLength - lengths[cursor]) / segment);
+            var position = Vector3.Lerp(curvePoints[cursor], curvePoints[cursor + 1], fraction);
+            var tangent = curvePoints[cursor + 1] - curvePoints[cursor];
+            tangent = tangent.sqrMagnitude > 1e-10f ? tangent.normalized : (end - start).normalized;
+            var rotation = Quaternion.FromToRotation(restDirections[i], tangent) * restRotations[i];
+            hoseChain[i].SetPositionAndRotation(position, rotation);
+        }
+    }
+
+    /// <summary>Fallback for a non-skinned hose: reparent it to the grabbed part so it moves rigidly.</summary>
+    private void AttachFlexibleRigidly()
     {
         if (flexible == null || grabRoot == null) return;
-
         if (!flexible.IsChildOf(grabRoot) && !grabRoot.IsChildOf(flexible))
         {
             flexible.SetParent(grabRoot, true);
             Debug.Log($"[Hose] '{flexible.name}' привязан к '{grabRoot.name}' (мировая поза сохранена).");
-        }
-
-        // Skinned hose: vertices follow bones, not the renderer transform, so the skeleton root
-        // has to move with the grabbed part as well.
-        foreach (var skinned in flexible.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-        {
-            var bone = skinned.rootBone != null ? skinned.rootBone : (skinned.bones != null && skinned.bones.Length > 0 ? skinned.bones[0] : null);
-            if (bone == null) continue;
-            if (bone.IsChildOf(grabRoot) || grabRoot.IsChildOf(bone)) continue;
-            bone.SetParent(grabRoot, true);
-            Debug.Log($"[Hose] Кости шланга: '{bone.name}' привязан к '{grabRoot.name}' (мировая поза сохранена).");
         }
     }
 
@@ -150,22 +261,38 @@ public sealed class HoseController : MonoBehaviour
         }
     }
 
-    private static Vector3 LookDirection()
+    /// <summary>
+    /// Desktop: the stream follows where the player looks (camera forward). VR: the lance is held in
+    /// the hand, so water goes along the lance axis (hand aim).
+    /// </summary>
+    private Vector3 FlowDirection()
     {
-        var camera = Camera.main;
-        if (camera != null && camera.isActiveAndEnabled)
+        if (DesktopInputMode.IsDesktopMode)
         {
-            var forward = camera.transform.forward;
-            if (forward.sqrMagnitude > 0.0001f) return forward.normalized;
+            var camera = Camera.main;
+            if (camera != null && camera.isActiveAndEnabled)
+            {
+                var forward = camera.transform.forward;
+                if (forward.sqrMagnitude > 0.0001f) return forward.normalized;
+            }
+        }
+        if (lance != null)
+        {
+            var own = lance.forward;
+            if (own.sqrMagnitude > 0.0001f) return own.normalized;
         }
         return Vector3.down;
     }
 
     private void LateUpdate()
     {
-        if (!ready || anchor == null || spawner == null) return;
+        if (!ready) return;
+
+        UpdateSnakeHose();
+
+        if (anchor == null || spawner == null) return;
         var spawnPosition = anchor.TransformPoint(localSpawnOffset);
-        var direction = LookDirection();
+        var direction = FlowDirection();
 
         spawner.transform.position = spawnPosition;
         var up = Mathf.Abs(Vector3.Dot(direction, Vector3.up)) > 0.98f ? Vector3.forward : Vector3.up;
@@ -174,7 +301,7 @@ public sealed class HoseController : MonoBehaviour
         if (!logged && Time.time > 1f)
         {
             logged = true;
-            Debug.Log($"[Hose] Поток: spawn={spawnPosition.ToString("F2")} lookDir={direction.ToString("F3")} anchorPos={anchor.position.ToString("F2")} flexiblePos={(flexible != null ? flexible.position.ToString("F2") : "-")}.");
+            Debug.Log($"[Hose] Поток: spawn={spawnPosition.ToString("F2")} dir={direction.ToString("F3")} anchorPos={anchor.position.ToString("F2")} flexiblePos={(flexible != null ? flexible.position.ToString("F2") : "-")}.");
         }
     }
 }

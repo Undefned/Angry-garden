@@ -220,16 +220,23 @@ public sealed class FlashlightController : MonoBehaviour
         return false;
     }
 
-    /// <summary>Direction the player is looking at (camera forward), with a fallback to the model forward.</summary>
+    /// <summary>
+    /// Desktop: the beam follows where the player looks (camera forward). VR: the flashlight is held
+    /// in the hand and shines along its own lens axis (the hand aims it, like a real flashlight).
+    /// </summary>
     private Vector3 LookDirection()
     {
-        var camera = Camera.main;
-        if (camera != null && camera.isActiveAndEnabled)
+        if (DesktopInputMode.IsDesktopMode)
         {
-            var forward = camera.transform.forward;
-            if (forward.sqrMagnitude > 0.0001f) return forward.normalized;
+            var camera = Camera.main;
+            if (camera != null && camera.isActiveAndEnabled)
+            {
+                var forward = camera.transform.forward;
+                if (forward.sqrMagnitude > 0.0001f) return forward.normalized;
+            }
         }
-        return transform.forward;
+        var own = transform.forward;
+        return own.sqrMagnitude > 0.0001f ? own.normalized : Vector3.forward;
     }
 
     private void ApplyVisual()
