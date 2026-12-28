@@ -28,12 +28,12 @@ public sealed class LampLever : MonoBehaviour
 
     [Header("Случайное мерцание (чисто атмосфера: на успокоение не влияет)")]
     [Tooltip("Пауза между случайными проседаниями яркости, с (от / до).")]
-    [SerializeField] private float flickerMinInterval = 5f;
-    [SerializeField] private float flickerMaxInterval = 13f;
-    [SerializeField] private float flickerMinDuration = 0.06f;
-    [SerializeField] private float flickerMaxDuration = 0.3f;
+    [SerializeField] private float flickerMinInterval = 3f;
+    [SerializeField] private float flickerMaxInterval = 8f;
+    [SerializeField] private float flickerMinDuration = 0.08f;
+    [SerializeField] private float flickerMaxDuration = 0.45f;
     [Tooltip("Насколько сильно проседает яркость в худшем случае (0..1).")]
-    [SerializeField, Range(0f, 1f)] private float flickerMaxDip = 0.6f;
+    [SerializeField, Range(0f, 1f)] private float flickerMaxDip = 0.85f;
 
     private float nextFlickerTime;
     private float flickerEndTime;
@@ -190,7 +190,7 @@ public sealed class LampLever : MonoBehaviour
                 }
                 if (Time.time < flickerEndTime)
                 {
-                    var wobble = 0.55f + 0.45f * Mathf.PerlinNoise(Time.time * 43f, 1.7f);
+                    var wobble = 0.45f + 0.55f * Mathf.PerlinNoise(Time.time * 47f, 1.7f);
                     flicker *= 1f - flickerMaxDip * flickerDip * wobble;
                 }
                 lampLight.intensity = lampIntensity * flicker;

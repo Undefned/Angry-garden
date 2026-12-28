@@ -94,8 +94,12 @@ public sealed class DesktopLocomotionController : MonoBehaviour
     private void Update()
     {
         var desktopMode = DesktopInputMode.IsDesktopMode;
-        if (simulator != null && simulator.activeSelf == desktopMode)
-            simulator.SetActive(!desktopMode);
+        // XR Device Simulator is only for testing the VR path on a PC WITHOUT a headset. With a real
+        // headset (Quest Link) it must stay off: otherwise it adds simulated HMD/controllers and
+        // removes the real HMD device from InputSystem, breaking tracking and controller input.
+        var useSimulator = !desktopMode && !DesktopInputMode.HasRealHeadset;
+        if (simulator != null && simulator.activeSelf != useSimulator)
+            simulator.SetActive(useSimulator);
         SetProvidersEnabled(!desktopMode);
 
         if (grabbed != null && desktopMode)
