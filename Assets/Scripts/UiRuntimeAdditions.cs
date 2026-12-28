@@ -64,14 +64,18 @@ public static class UiRuntimeAdditions
         if (existing == null)
         {
             var template = FindDeep(hud, "HudTimer") ?? FindDeep(hud, "HudHeader");
-            if (template == null) return;
+            if (template == null)
+            {
+                Debug.LogWarning("[UI] Кнопка паузы не создана: в HUD нет шаблона HudTimer/HudHeader.");
+                return;
+            }
             var created = Object.Instantiate(template.gameObject, hud, false);
             created.name = PauseButtonName;
             var rect = created.GetComponent<RectTransform>();
             rect.anchorMin = rect.anchorMax = new Vector2(1f, 1f);
             rect.pivot = new Vector2(1f, 1f);
-            rect.anchoredPosition = new Vector2(-24f, -160f);
-            rect.sizeDelta = new Vector2(190f, 58f);
+            rect.anchoredPosition = new Vector2(-24f, -150f);
+            rect.sizeDelta = new Vector2(230f, 72f);
             existing = created.transform;
 
             var image = created.GetComponent<Image>();
@@ -84,7 +88,7 @@ public static class UiRuntimeAdditions
             label.text = "ПАУЗА";
             label.alignment = TextAnchor.MiddleCenter;
             label.color = Color.white;
-            label.fontSize = 26;
+            label.fontSize = 28;
             label.raycastTarget = false;
 
             var button = created.GetComponent<Button>();
@@ -93,8 +97,10 @@ public static class UiRuntimeAdditions
                 button = created.AddComponent<Button>();
                 button.targetGraphic = image;
             }
+            Debug.Log($"[UI] Кнопка 'ПАУЗА' создана в HUD '{hud.name}' (шаблон '{template.name}'), жми её лучом контроллера или центром экрана.");
         }
 
+        existing.SetAsLastSibling();
         var pauseButton = existing.GetComponent<Button>();
         if (pauseButton != null)
         {
@@ -105,8 +111,12 @@ public static class UiRuntimeAdditions
 
     private static void EnsureResume(Transform pauseMenu, GreenhouseGameManager game)
     {
-        var resume = pauseMenu.Find(ResumeButtonName);
-        if (resume == null) return;
+        var resume = pauseMenu.Find(ResumeButtonName) ?? FindDeep(pauseMenu, ResumeButtonName);
+        if (resume == null)
+        {
+            Debug.LogWarning($"[UI] В '{pauseMenu.name}' не найдена кнопка '{ResumeButtonName}'.");
+            return;
+        }
         var button = resume.GetComponent<Button>();
         if (button == null) return;
         button.onClick.RemoveAllListeners();

@@ -28,7 +28,7 @@ public sealed class FlashlightController : MonoBehaviour
     [SerializeField] private Color lowChargeColor = new(1f, 0.28f, 0.12f);
 
     [Header("Влияние на неоновый цветок, % стресса в секунду (Лёгкая / Средняя / Тяжёлая)")]
-    [SerializeField] private float[] neonCareByDifficulty = { 4f, 3.5f, 3.2f };
+    [SerializeField] private float[] neonCareByDifficulty = { 6f, 5f, 4.5f };
     [SerializeField] private float lowChargeCareFactor = 0.7f;
 
     private PlantStress neonPlant;
@@ -46,6 +46,7 @@ public sealed class FlashlightController : MonoBehaviour
     private float neonCareOverride = -1f; // debug console: >= 0 replaces the difficulty value
     private bool debugForcedOn; // debug console "flashOn": keeps the beam on even when not held
     private float nextAimLogTime;
+    private bool? lastHits; // last HitsNeon result, for logging the moment the beam starts/stops hitting
 
     public bool IsOn => on;
     public float Charge => charge;
@@ -140,6 +141,8 @@ public sealed class FlashlightController : MonoBehaviour
         grab.selectEntered.AddListener(OnGrabbed);
         grab.selectExited.AddListener(OnReleased);
 
+        if (neonPlant != null && neonPlant.TryGetVisualBounds(out var neonBounds))
+            Debug.Log($"[Flashlight] Неоновый цветок '{neonPlant.name}': центр {neonBounds.center.ToString("F2")}, радиус {neonBounds.extents.magnitude:0.00} м, успокоение {NeonCarePerSecond:0.#}%/с.");
         ready = true;
         Debug.Log($"[Flashlight] Готов: '{GardenUtil.PathOf(transform)}' pos={transform.position.ToString("F2")} beam='{(beamPivot != null ? GardenUtil.PathOf(beamPivot) : "нет")}' beamPos={(beamPivot != null ? beamPivot.position.ToString("F2") : "-")} lens={(lens != null ? lens.name : "нет")} bounds={GardenUtil.DescribeBounds(transform)}.");
     }
@@ -154,6 +157,8 @@ public sealed class FlashlightController : MonoBehaviour
         {
             charge = 1f;
             on = false;
+            lastHits = null;
+            nextAimLogTime = 0f;
             Debug.Log($"[Flashlight] Новый раунд: заряд 100%, ресурс {BatterySecondsNow:0} с (сложность {(game != null ? game.Difficulty.ToString() : "-")}).");
         }
         wasRunning = running;
@@ -194,8 +199,9 @@ public sealed class FlashlightController : MonoBehaviour
                     var factor = Mathf.Lerp(lowChargeCareFactor, 1f, charge);
                     neonPlant.ReduceStress(NeonCarePerSecond * factor * Time.deltaTime);
                 }
-                if (Time.time >= nextAimLogTime)
+                if (Time.time >= nextAimLogTime || lastHits != hits)
                 {
+                    lastHits = hits;
                     nextAimLogTime = Time.time + 1f;
                     Debug.Log($"[Flashlight] луч: попадает={hits} ({reason}), успокоение {NeonCarePerSecond * Mathf.Lerp(lowChargeCareFactor, 1f, charge):0.0}%/с, стресс неона {neonPlant.Stress:0}%.");
                 }
@@ -377,6 +383,7 @@ public sealed class FlashlightController : MonoBehaviour
             return false;
         }
 
+        var radius = Mathf.Max(0.05f, bounds.extents.magnitude);
         var nearestBlocker = float.MaxValue;
         var blockerName = "";
         var hits = Physics.RaycastAll(origin, toCenter / distance, distance, ~0, QueryTriggerInteraction.Ignore);
@@ -396,12 +403,15 @@ public sealed class FlashlightController : MonoBehaviour
                 blockerName = hit.collider.name;
             }
         }
-        if (nearestBlocker >= distance - 0.25f)
+        // The flower has no colliders of its own, and part of its model (pot / stem / nearby decor) may
+        // sit outside its PlantStress hierarchy. Anything closer than the plant's own bounding sphere
+        // counts as part of the plant, not as an obstacle in front of it.
+        if (nearestBlocker >= distance - radius - 0.05f)
         {
             reason = $"попадание, {distance:0.0} м";
             return true;
         }
-        reason = $"перекрыто '{blockerName}' на {nearestBlocker:0.00} м из {distance:0.00} м";
+        reason = $"перекрыто '{blockerName}' на {nearestBlocker:0.00} м из {distance:0.00} м (радиус растения {radius:0.00} м)";
         return false;
     }
 
