@@ -6,9 +6,13 @@ using UnityEngine.XR.Interaction.Toolkit.Interactables;
 /// <summary>
 /// Hand-held flashlight (the "Flashlight" model from vr.blend):
 /// - F on desktop / primary button (A/X) on a VR controller toggles the beam;
+/// - the light source is the model's "Flashlight_Beam" and it always points where the player looks
+///   (camera forward), not along the model's own axis;
 /// - battery drains only while the beam is on; the charge lasts batterySecondsByDifficulty[difficulty];
-/// - the beam color/intensity and the lens glow go from bright warm white (full) to dim red (empty);
+/// - beam color/intensity and the lens glow go from bright warm white (full) to dim red (empty);
 /// - while the beam hits the Neon flower it slowly lowers that flower's stress (full charge helps a bit more).
+/// The body stays kinematic where the scene placed it until it is grabbed, so it never gets pushed
+/// out of the table by physics.
 /// </summary>
 public sealed class FlashlightController : MonoBehaviour
 {
@@ -33,46 +37,58 @@ public sealed class FlashlightController : MonoBehaviour
     private Light beam;
     private Renderer[] lensRenderers;
     private MaterialPropertyBlock block;
-    private Vector3 beamLocalOrigin;
-    private Vector3 beamLocalDirection = Vector3.forward;
     private float charge = 1f;
     private bool on;
     private bool wasRunning;
     private bool ready;
+    private float batteryOverride; // debug console: > 0 replaces the difficulty value
 
     public bool IsOn => on;
     public float Charge => charge;
+    public float NeonCarePerSecond => neonCarePerSecond;
+    public float LightAngle => lightAngle;
+    public float LightRange => lightRange;
+    public float LightIntensity => lightIntensity;
+    public float BatterySecondsNow
+    {
+        get
+        {
+            if (batteryOverride > 0f) return batteryOverride;
+            var game = GreenhouseGameManager.Instance;
+            if (batterySecondsByDifficulty == null || batterySecondsByDifficulty.Length == 0) return 120f;
+            var index = Mathf.Clamp((int)(game != null ? game.Difficulty : GameDifficulty.Normal), 0, batterySecondsByDifficulty.Length - 1);
+            return batterySecondsByDifficulty[index];
+        }
+    }
 
     public void Init(PlantStress plant)
     {
         neonPlant = plant;
         block = new MaterialPropertyBlock();
 
-        var hasBody = GardenUtil.TryGetBounds(transform, out var bodyBounds);
-        var lens = FindDeep(transform, "Flashlight_Lens") ?? FindDeep(transform, "Lens") ?? FindDeep(transform, "Flashlight_Beam");
-        var lensBounds = default(Bounds);
-        var hasLens = lens != null && GardenUtil.TryGetBounds(lens, out lensBounds);
+        var lens = FindDeep(transform, "Flashlight_Lens") ?? FindDeep(transform, "Lens");
+        if (lens != null) lensRenderers = lens.GetComponentsInChildren<Renderer>(true);
 
-        if (hasLens && hasBody)
+        // The beam origin is the model's own "Flashlight_Beam"; if it is not under the flashlight,
+        // a child pivot is created at its position (or at the body center as a fallback).
+        var beamSource = FindDeep(transform, "Flashlight_Beam");
+        if (beamSource == null) beamSource = GardenUtil.Find("Flashlight_Beam");
+        if (beamSource != null && beamSource.IsChildOf(transform))
         {
-            beamLocalOrigin = transform.InverseTransformPoint(lensBounds.center);
-            var worldDirection = lensBounds.center - bodyBounds.center;
-            if (worldDirection.sqrMagnitude > 0.0001f)
-                beamLocalDirection = transform.InverseTransformDirection(worldDirection.normalized).normalized;
-            lensRenderers = lens.GetComponentsInChildren<Renderer>(true);
+            beamPivot = beamSource;
         }
-        else if (hasBody)
+        else
         {
-            beamLocalOrigin = transform.InverseTransformPoint(bodyBounds.center);
-            lensRenderers = GetComponentsInChildren<Renderer>(true);
+            var pivot = new GameObject("Flashlight Beam");
+            beamPivot = pivot.transform;
+            beamPivot.SetParent(transform, false);
+            if (beamSource != null) beamPivot.position = beamSource.position;
+            else if (GardenUtil.TryGetBounds(transform, out var bodyBounds)) beamPivot.position = bodyBounds.center;
+            else beamPivot.localPosition = Vector3.zero;
         }
 
-        var pivot = new GameObject("Flashlight Beam");
-        beamPivot = pivot.transform;
-        beamPivot.SetParent(transform, false);
-        beamPivot.localPosition = beamLocalOrigin;
-        beamPivot.localRotation = Quaternion.LookRotation(beamLocalDirection, Vector3.up);
-        beam = pivot.AddComponent<Light>();
+        beam = beamPivot.GetComponent<Light>();
+        if (beam == null) beam = beamPivot.gameObject.AddComponent<Light>();
         beam.type = LightType.Spot;
         beam.range = lightRange;
         beam.spotAngle = lightAngle;
@@ -82,17 +98,16 @@ public sealed class FlashlightController : MonoBehaviour
         beam.shadows = LightShadows.None;
         beam.enabled = false;
 
-        // It must be holdable in the VR path and in the desktop (center-ray) path.
+        // Holdable in the VR path (XRGrabInteractable) and in the desktop path (center-ray + LMB).
         GardenUtil.DetachToRoot(transform);
         GardenUtil.AddBoxColliderFromRenderers(gameObject);
-        body = GardenUtil.EnsureRigidbody(gameObject, false, 0.25f);
-        body.useGravity = false; // stays where the scene placed it until the first grab
+        body = GardenUtil.EnsureRigidbody(gameObject, true, 0.25f); // kinematic until grabbed: no table bounce
         var grab = GardenUtil.EnsureGrab(gameObject);
         grab.throwOnDetach = true;
         grab.selectEntered.AddListener(OnGrabbed);
 
         ready = true;
-        Debug.Log($"[Flashlight] Готов: '{GardenUtil.PathOf(transform)}' pos={transform.position.ToString("F2")} fwd={transform.forward.ToString("F2")} beamOriginLocal={beamLocalOrigin.ToString("F3")} beamDirLocal={beamLocalDirection.ToString("F3")} lens={(lens != null ? lens.name : "нет")} {(hasBody ? $"bounds={bodyBounds.center.ToString("F2")}/{bodyBounds.size.ToString("F2")}" : "bounds=-")}.");
+        Debug.Log($"[Flashlight] Готов: '{GardenUtil.PathOf(transform)}' pos={transform.position.ToString("F2")} beam='{(beamPivot != null ? GardenUtil.PathOf(beamPivot) : "нет")}' beamPos={(beamPivot != null ? beamPivot.position.ToString("F2") : "-")} lens={(lens != null ? lens.name : "нет")} bounds={GardenUtil.DescribeBounds(transform)}.");
     }
 
     private void Update()
@@ -105,7 +120,7 @@ public sealed class FlashlightController : MonoBehaviour
         {
             charge = 1f;
             on = false;
-            Debug.Log($"[Flashlight] Новый раунд: заряд 100%, ресурс {BatterySeconds(game):0} с (сложность {game.Difficulty}).");
+            Debug.Log($"[Flashlight] Новый раунд: заряд 100%, ресурс {BatterySecondsNow:0} с (сложность {(game != null ? game.Difficulty.ToString() : "-")}).");
         }
         wasRunning = running;
 
@@ -121,7 +136,7 @@ public sealed class FlashlightController : MonoBehaviour
 
         if (on)
         {
-            var seconds = Mathf.Max(1f, BatterySeconds(game));
+            var seconds = Mathf.Max(1f, BatterySecondsNow);
             charge = Mathf.Max(0f, charge - Time.deltaTime / seconds);
             if (charge <= 0f)
             {
@@ -140,13 +155,36 @@ public sealed class FlashlightController : MonoBehaviour
 
     private void OnGrabbed(UnityEngine.XR.Interaction.Toolkit.SelectEnterEventArgs args)
     {
-        if (body != null) body.useGravity = true;
+        if (body != null)
+        {
+            body.isKinematic = false;
+            body.useGravity = true;
+        }
     }
 
     private void OnDestroy()
     {
         var grab = GetComponent<XRGrabInteractable>();
         if (grab != null) grab.selectEntered.RemoveListener(OnGrabbed);
+    }
+
+    // ---- debug console hooks -------------------------------------------
+
+    public void SetOn(bool value)
+    {
+        if (value && charge <= 0f) charge = 1f;
+        on = value;
+        ApplyVisual();
+    }
+
+    public void SetCharge(float value) => charge = Mathf.Clamp01(value);
+    public void SetBatteryOverride(float seconds) => batteryOverride = Mathf.Max(0f, seconds);
+    public void SetNeonCare(float percentPerSecond) => neonCarePerSecond = Mathf.Max(0f, percentPerSecond);
+    public void SetBeamShape(float angle, float range, float intensity)
+    {
+        if (angle > 0f) { lightAngle = angle; if (beam != null) beam.spotAngle = angle; }
+        if (range > 0f) { lightRange = range; if (beam != null) beam.range = range; }
+        if (intensity > 0f) { lightIntensity = intensity; }
     }
 
     private void Toggle()
@@ -184,17 +222,16 @@ public sealed class FlashlightController : MonoBehaviour
         return false;
     }
 
-    private float BatterySeconds(GreenhouseGameManager game)
+    /// <summary>Direction the player is looking at (camera forward), with a fallback to the model forward.</summary>
+    private Vector3 LookDirection()
     {
-        if (batterySecondsByDifficulty == null || batterySecondsByDifficulty.Length == 0) return 120f;
-        var index = Mathf.Clamp((int)(game != null ? game.Difficulty : GameDifficulty.Normal), 0, batterySecondsByDifficulty.Length - 1);
-        return batterySecondsByDifficulty[index];
-    }
-
-    private Vector3 BeamDirection()
-    {
-        var dir = transform.TransformDirection(beamLocalDirection);
-        return dir.sqrMagnitude > 0.0001f ? dir.normalized : transform.forward;
+        var camera = Camera.main;
+        if (camera != null && camera.isActiveAndEnabled)
+        {
+            var forward = camera.transform.forward;
+            if (forward.sqrMagnitude > 0.0001f) return forward.normalized;
+        }
+        return transform.forward;
     }
 
     private void ApplyVisual()
@@ -205,7 +242,7 @@ public sealed class FlashlightController : MonoBehaviour
             beam.enabled = show;
             if (show && beamPivot != null)
             {
-                var dir = BeamDirection();
+                var dir = LookDirection();
                 var up = Mathf.Abs(Vector3.Dot(dir, Vector3.up)) > 0.98f ? Vector3.forward : Vector3.up;
                 beamPivot.rotation = Quaternion.LookRotation(dir, up);
                 beam.color = Color.Lerp(lowChargeColor, fullChargeColor, charge);
@@ -233,7 +270,7 @@ public sealed class FlashlightController : MonoBehaviour
         if (neonPlant == null || beamPivot == null) return false;
         if (!neonPlant.TryGetVisualBounds(out var bounds)) return false;
         var origin = beamPivot.position;
-        var direction = BeamDirection();
+        var direction = LookDirection();
         var toCenter = bounds.center - origin;
         var distance = toCenter.magnitude;
         if (distance < 0.01f) return true;

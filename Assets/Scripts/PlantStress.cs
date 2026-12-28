@@ -17,7 +17,6 @@ public sealed class PlantStress : MonoBehaviour
     [SerializeField] private Renderer[] indicators;
     [SerializeField] private Color calmColor = new(0.1f, 0.9f, 0.25f);
     [SerializeField] private Color stressedColor = new(1f, 0.1f, 0.05f);
-    private MaterialPropertyBlock propertyBlock;
 
     public float Stress => stress;
     public PlantCareType CareType => careType;
@@ -26,11 +25,6 @@ public sealed class PlantStress : MonoBehaviour
     public bool IsGameRunning { get; set; }
     public bool StressEnabled { get; private set; } = true;
     public System.Action<PlantStress> ReachedCriticalStress;
-
-    private void Awake()
-    {
-        propertyBlock = new MaterialPropertyBlock();
-    }
 
     private void Update()
     {
@@ -104,14 +98,7 @@ public sealed class PlantStress : MonoBehaviour
 
     private void UpdateIndicator()
     {
-        var color = Color.Lerp(calmColor, stressedColor, stress / 100f);
-        foreach (var renderer in indicators)
-        {
-            if (renderer == null) continue;
-            renderer.GetPropertyBlock(propertyBlock);
-            propertyBlock.SetColor("_BaseColor", color);
-            propertyBlock.SetColor("_Color", color);
-            renderer.SetPropertyBlock(propertyBlock);
-        }
+        // The plants themselves are not highlighted any more: stress is shown only by the
+        // world marks Mark_Neon / Mark_Flytrap / Mark_Pitcher (PlantMark).
     }
 }

@@ -141,7 +141,9 @@ public sealed class DesktopUiRaycaster : MonoBehaviour
 
                 var plane = new Plane(rect.forward, rect.position);
                 if (!plane.Raycast(ray, out var distance) || distance <= 0f) continue;
-                if (Vector3.Dot(ray.direction, rect.forward) >= 0f) continue; // back side of the canvas
+                // World-space UI is visible when the ray looks along the canvas forward axis
+                // (the World Canvas here has identity rotation and is read from the camera side).
+                if (Vector3.Dot(ray.direction, rect.forward) <= 0f) continue;
 
                 var local = rect.InverseTransformPoint(ray.GetPoint(distance));
                 var hitRect = rect.rect;

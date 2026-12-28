@@ -12,7 +12,7 @@ public sealed class LampLever : MonoBehaviour
 {
     [SerializeField] private float lampDuration = 10f;
     [SerializeField] private float neonCarePerSecond = 12f;
-    [SerializeField] private float pullAngle = 35f;
+    [SerializeField] private float pullAngle = -35f;
     [SerializeField] private Vector3 pullAxisLocal = Vector3.right;
 
     [Header("Лампа")]
@@ -30,6 +30,10 @@ public sealed class LampLever : MonoBehaviour
 
     public bool LampOn => lampOn;
     public float LampSecondsLeft => lampOn ? lampTimer : 0f;
+    public float LampDuration => lampDuration;
+    public float NeonCarePerSecond => neonCarePerSecond;
+    public float LampIntensity => lampIntensity;
+    public float PullAngle => pullAngle;
 
     public void Init(PlantStress plant, Transform lampObject)
     {
@@ -81,6 +85,30 @@ public sealed class LampLever : MonoBehaviour
         lampTimer = lampDuration;
         if (lampLight != null) lampLight.enabled = true;
         Debug.Log($"[Lamp] Рычаг дёрнут: лампа включена на {lampDuration:0} с.");
+    }
+
+    // ---- debug console hooks -------------------------------------------
+
+    public void SetLamp(bool value)
+    {
+        lampOn = value;
+        if (value && lampTimer <= 0f) lampTimer = lampDuration;
+        if (lampLight != null) lampLight.enabled = value;
+    }
+
+    public void SetDuration(float seconds) => lampDuration = Mathf.Max(0.1f, seconds);
+    public void SetNeonCare(float percentPerSecond) => neonCarePerSecond = Mathf.Max(0f, percentPerSecond);
+    public void SetPullAngle(float degrees) => pullAngle = degrees;
+    public void SetIntensity(float intensity)
+    {
+        lampIntensity = Mathf.Max(0f, intensity);
+        if (lampLight != null) lampLight.intensity = lampIntensity;
+    }
+
+    public void SetLampColor(float r, float g, float b)
+    {
+        lampColor = new Color(r, g, b);
+        if (lampLight != null) lampLight.color = lampColor;
     }
 
     private void Update()

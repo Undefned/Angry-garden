@@ -8,6 +8,7 @@ using UnityEngine;
 /// In-game developer console served over HTTP on localhost, so parameters can be changed live
 /// while the game runs (Editor or headset build). Opened in a browser: http://localhost:8787/
 /// This is a development tool; it is not shown inside the game UI.
+/// Endpoints: / (page), /api/state, /api/probe, /api/set?key=value, /api/start, /api/pause, /api/reset, /api/input?mode=desktop|vr
 /// </summary>
 public sealed class DebugConsoleServer : MonoBehaviour
 {
@@ -107,6 +108,12 @@ public sealed class DebugConsoleServer : MonoBehaviour
             return;
         }
 
+        if (path == "/api/probe")
+        {
+            Write(context, cachedProbe, "text/plain; charset=utf-8");
+            return;
+        }
+
         if (path == "/api/set")
         {
             var query = request.QueryString;
@@ -146,7 +153,8 @@ public sealed class DebugConsoleServer : MonoBehaviour
     // Web requests arrive on the server thread; Unity objects are only touched on the main thread.
 
     private readonly Queue<(string key, string value)> pending = new();
-    private string cachedState = "{\"running\":false,\"paused\":false,\"remaining\":0,\"stressEnabled\":false,\"water\":false,\"rain\":false,\"plants\":[]}";
+    private string cachedState = "{}";
+    private string cachedProbe = "";
     private float nextStateRefresh;
 
     private void EnqueueSet(string key, string value)
@@ -162,6 +170,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
         {
             nextStateRefresh = Time.unscaledTime + 0.5f;
             cachedState = BuildStateJson();
+            cachedProbe = BuildProbeText();
         }
 
         (string key, string value)[] commands;
@@ -177,28 +186,41 @@ public sealed class DebugConsoleServer : MonoBehaviour
             Apply(command.key, command.value);
 
         cachedState = BuildStateJson();
+        cachedProbe = BuildProbeText();
     }
+
+    private static bool TryFloat(string value, out float result) =>
+        float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out result);
+
+    private static bool TryInt(string value, out int result) =>
+        int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out result);
 
     private void Apply(string key, string value)
     {
         var game = GreenhouseGameManager.Instance;
+        var flash = GardenRuntime.Flashlight;
+        var lever = GardenRuntime.Lever;
+        var cats = GardenRuntime.Caterpillars;
+        var water = waterSpawner != null ? waterSpawner.GetComponent<WaterSpawner>() : null;
+
         switch (key)
         {
+            // ---- game ----
             case "stress":
                 foreach (var plant in FindPlants())
                     plant.SetStressEnabled(value == "1");
                 break;
             case "stressRate":
-                if (game != null && float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rate))
+                if (game != null && TryFloat(value, out var rate))
                     game.SetStressRate(rate);
                 break;
             case "timer":
-                if (game != null && float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds))
+                if (game != null && TryFloat(value, out var seconds))
                     game.SetTimeRemaining(seconds);
                 break;
-            case "water":
-                if (waterSpawner != null)
-                    waterSpawner.SetActive(value == "1");
+            case "difficulty":
+                if (game != null && TryInt(value, out var diff))
+                    game.SetDifficulty(diff);
                 break;
             case "rain":
                 if (rainParticles != null)
@@ -220,85 +242,334 @@ public sealed class DebugConsoleServer : MonoBehaviour
                 else
                     Debug.Log("[DebugConsole] DesktopInputMode не найден в сцене.");
                 break;
+
+            // ---- plants ----
+            case "stressAll":
+                if (TryFloat(value, out var allStress))
+                    foreach (var plant in FindPlants())
+                        plant.ResetStress(allStress);
+                break;
+            case "stressFeed":
+                SetPlantStress(PlantCareType.Feed, value);
+                break;
+            case "stressWater":
+                SetPlantStress(PlantCareType.Water, value);
+                break;
+            case "stressConsole":
+                SetPlantStress(PlantCareType.Console, value);
+                break;
+            case "feedReduction":
+                if (TryFloat(value, out var feedReduction))
+                    foreach (var zone in FindZones(PlantCareType.Feed))
+                        zone.SetStressReduction(feedReduction);
+                break;
+            case "waterReduction":
+                if (TryFloat(value, out var waterReduction))
+                    foreach (var zone in FindZones(PlantCareType.Water))
+                        zone.SetWaterReduction(waterReduction);
+                break;
+
+            // ---- flashlight ----
+            case "flashOn":
+                flash?.SetOn(value == "1");
+                break;
+            case "flashCharge":
+                if (flash != null && TryFloat(value, out var charge))
+                    flash.SetCharge(charge);
+                break;
+            case "flashBattery":
+                if (flash != null && TryFloat(value, out var battery))
+                    flash.SetBatteryOverride(battery);
+                break;
+            case "flashNeonCare":
+                if (flash != null && TryFloat(value, out var flashCare))
+                    flash.SetNeonCare(flashCare);
+                break;
+            case "flashAngle":
+                if (flash != null && TryFloat(value, out var angle))
+                    flash.SetBeamShape(angle, -1f, -1f);
+                break;
+            case "flashRange":
+                if (flash != null && TryFloat(value, out var range))
+                    flash.SetBeamShape(-1f, range, -1f);
+                break;
+            case "flashIntensity":
+                if (flash != null && TryFloat(value, out var intensity))
+                    flash.SetBeamShape(-1f, -1f, intensity);
+                break;
+
+            // ---- lamp / lever ----
+            case "lampOn":
+                lever?.SetLamp(value == "1");
+                break;
+            case "lampDuration":
+                if (lever != null && TryFloat(value, out var lampDuration))
+                    lever.SetDuration(lampDuration);
+                break;
+            case "lampNeonCare":
+                if (lever != null && TryFloat(value, out var lampCare))
+                    lever.SetNeonCare(lampCare);
+                break;
+            case "lampIntensity":
+                if (lever != null && TryFloat(value, out var lampIntensity))
+                    lever.SetIntensity(lampIntensity);
+                break;
+            case "lampPullAngle":
+                if (lever != null && TryFloat(value, out var pullAngle))
+                    lever.SetPullAngle(pullAngle);
+                break;
+
+            // ---- water ----
+            case "water":
+                if (waterSpawner != null)
+                    waterSpawner.SetActive(value == "1");
+                break;
+            case "waterEmit":
+                water?.SetEmission(value == "1");
+                break;
+            case "waterInterval":
+                if (water != null && TryFloat(value, out var interval))
+                    water.SetInterval(interval);
+                break;
+            case "waterSpeed":
+                if (water != null && TryFloat(value, out var waterSpeed))
+                    water.SetFlowSpeed(waterSpeed);
+                break;
+            case "waterDownSpeed":
+                if (water != null && TryFloat(value, out var downSpeed))
+                    water.SetDownSpeed(downSpeed);
+                break;
+            case "waterDropWidth":
+                if (water != null && TryFloat(value, out var dropWidth))
+                    water.SetDropWidth(dropWidth);
+                break;
+            case "waterDrop":
+                water?.SpawnDrop();
+                break;
+
+            // ---- caterpillars ----
+            case "catSpawn":
+                if (cats != null && TryInt(value, out var catCount))
+                    cats.SpawnNow(catCount);
+                break;
+            case "catRespawn":
+                if (cats != null && TryFloat(value, out var catRespawn))
+                    cats.SetRespawnInterval(catRespawn);
+                break;
+            case "catMax":
+                if (cats != null && TryInt(value, out var catMax))
+                    cats.SetMaxAlive(catMax);
+                break;
+            case "catRespawnAll":
+                cats?.RespawnAll();
+                break;
         }
 
         Debug.Log($"[DebugConsole] {key} = {value}");
     }
 
+    private static void SetPlantStress(PlantCareType careType, string value)
+    {
+        if (!TryFloat(value, out var stress)) return;
+        var plant = GardenRuntime.FindPlant(careType);
+        if (plant != null) plant.ResetStress(stress);
+    }
+
     private static PlantStress[] FindPlants() =>
-        UnityEngine.Object.FindObjectsByType<PlantStress>(FindObjectsInactive.Exclude);
+        UnityEngine.Object.FindObjectsByType<PlantStress>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+
+    private static List<PlantCareZone> FindZones(PlantCareType careType)
+    {
+        var result = new List<PlantCareZone>();
+        foreach (var zone in UnityEngine.Object.FindObjectsByType<PlantCareZone>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            if (zone != null && zone.CareType == careType) result.Add(zone);
+        return result;
+    }
+
+    private static string F(float value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+    private static string B(bool value) => value ? "true" : "false";
 
     private string BuildStateJson()
     {
         var game = GreenhouseGameManager.Instance;
         var plants = FindPlants();
         var stress = string.Join(",", System.Array.ConvertAll(plants, plant =>
-            $"{{name:\"{Escape(plant.name)}\",value:{plant.Stress.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}}}"));
+            $"{{name:\"{Escape(plant.name)}\",value:{F(plant.Stress)},care:\"{plant.CareType}\"}}"));
+        var flash = GardenRuntime.Flashlight;
+        var lever = GardenRuntime.Lever;
+        var cats = GardenRuntime.Caterpillars;
+        var water = waterSpawner != null ? waterSpawner.GetComponent<WaterSpawner>() : null;
+        var feedZone = FindZones(PlantCareType.Feed);
+        var waterZone = FindZones(PlantCareType.Water);
+
         return "{" +
-               $"\"running\":{(game != null && game.IsRunning ? "true" : "false")}," +
-               $"\"paused\":{(game != null && game.IsPaused ? "true" : "false")}," +
-               $"\"desktopMode\":{(DesktopInputMode.IsDesktopMode ? "true" : "false")}," +
-               $"\"remaining\":{(game != null ? game.RemainingSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : "0")}," +
-               $"\"stressEnabled\":{(plants.Length > 0 && plants[0].StressEnabled ? "true" : "false")}," +
-               $"\"water\":{(waterSpawner != null && waterSpawner.activeSelf ? "true" : "false")}," +
-               $"\"rain\":{(rainParticles != null && rainParticles.activeSelf ? "true" : "false")}," +
-               $"\"plants\":[{stress}]" +
+               $"\"running\":{B(game != null && game.IsRunning)}," +
+               $"\"paused\":{B(game != null && game.IsPaused)}," +
+               $"\"desktopMode\":{B(DesktopInputMode.IsDesktopMode)}," +
+               $"\"difficulty\":{(game != null ? (int)game.Difficulty : 1)}," +
+               $"\"remaining\":{F(game != null ? game.RemainingSeconds : 0f)}," +
+               $"\"stressEnabled\":{B(plants.Length > 0 && plants[0].StressEnabled)}," +
+               $"\"water\":{B(waterSpawner != null && waterSpawner.activeSelf)}," +
+               $"\"rain\":{B(rainParticles != null && rainParticles.activeSelf)}," +
+               $"\"plants\":[{stress}]," +
+               $"\"flashlight\":{{\"on\":{B(flash != null && flash.IsOn)},\"charge\":{F(flash != null ? flash.Charge : 0f)},\"battery\":{F(flash != null ? flash.BatterySecondsNow : 0f)},\"neonCare\":{F(flash != null ? flash.NeonCarePerSecond : 0f)},\"angle\":{F(flash != null ? flash.LightAngle : 0f)},\"range\":{F(flash != null ? flash.LightRange : 0f)},\"intensity\":{F(flash != null ? flash.LightIntensity : 0f)}}}," +
+               $"\"lamp\":{{\"on\":{B(lever != null && lever.LampOn)},\"left\":{F(lever != null ? lever.LampSecondsLeft : 0f)},\"duration\":{F(lever != null ? lever.LampDuration : 0f)},\"neonCare\":{F(lever != null ? lever.NeonCarePerSecond : 0f)},\"intensity\":{F(lever != null ? lever.LampIntensity : 0f)},\"pullAngle\":{F(lever != null ? lever.PullAngle : 0f)}}}," +
+               $"\"hose\":{{\"emit\":{B(water != null && water.Emitting)},\"interval\":{F(water != null ? water.DropInterval : 0f)},\"speed\":{F(water != null ? water.ForwardSpeed : 0f)},\"downSpeed\":{F(water != null ? water.DownSpeed : 0f)},\"dropWidth\":{F(water != null ? water.DropWidth : 0f)}}}," +
+               $"\"caterpillars\":{{\"alive\":{(cats != null ? cats.AliveCount : 0)},\"respawn\":{F(cats != null ? cats.RespawnInterval : 0f)},\"max\":{(cats != null ? cats.MaxAlive : 0)}}}," +
+               $"\"feedReduction\":{F(feedZone.Count > 0 ? feedZone[0].StressReduction : 0f)}," +
+               $"\"waterReduction\":{F(waterZone.Count > 0 ? waterZone[0].WaterReductionPerDrop : 0f)}" +
                "}";
+    }
+
+    private string BuildProbeText()
+    {
+        var sb = new StringBuilder();
+        foreach (var line in GardenRuntime.ProbeLines)
+            sb.AppendLine(line);
+
+        var camera = Camera.main;
+        sb.AppendLine("---- live ----");
+        sb.AppendLine($"lookDir={(camera != null ? camera.transform.forward.ToString("F3") : "-")} camera={(camera != null ? GardenUtil.PathOf(camera.transform) + " pos=" + camera.transform.position.ToString("F2") : "NULL")}");
+
+        var spawner = waterSpawner != null ? waterSpawner.transform : null;
+        if (spawner != null) sb.AppendLine($"waterSpawner pos={spawner.position.ToString("F2")} fwd={spawner.forward.ToString("F3")} parent={(spawner.parent != null ? GardenUtil.PathOf(spawner.parent) : "-")}");
+
+        foreach (var name in new[] { "Hose | Lance", "Hose | Flexible", "Hose | Follow", "Hose | Path", "Hose | Adapter & dock", "Flashlight", "Flashlight_Beam", "SW_MainLight", "Pendant | Diffuser", "Feed | Plain rim" })
+        {
+            var t = GardenUtil.Find(name);
+            if (t != null) sb.AppendLine($"{name}: pos={t.position.ToString("F2")} rot={t.eulerAngles.ToString("F0")} lossy={t.lossyScale.ToString("F2")} parent={(t.parent != null ? t.parent.name : "-")} {GardenUtil.DescribeBounds(t)}");
+        }
+
+        var flash = GardenRuntime.Flashlight;
+        if (flash != null) sb.AppendLine($"flashlight: on={flash.IsOn} charge={F(flash.Charge)} battery={F(flash.BatterySecondsNow)} pos={flash.transform.position.ToString("F2")}");
+        var lever = GardenRuntime.Lever;
+        if (lever != null) sb.AppendLine($"lever: lampOn={lever.LampOn} left={F(lever.LampSecondsLeft)}");
+        var cats = GardenRuntime.Caterpillars;
+        if (cats != null) sb.AppendLine($"caterpillars: alive={cats.AliveCount}");
+
+        foreach (var zone in FindObjectsByType<PlantCareZone>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            if (zone != null) sb.AppendLine($"zone {zone.CareType}: pos={zone.transform.position.ToString("F2")} plant={(zone.Plant != null ? zone.Plant.name : "NULL")} bounds={(zone.GetComponent<Collider>() is BoxCollider box ? "box=" + box.size.ToString("F2") : "-")}");
+
+        foreach (var plant in FindPlants())
+        {
+            var boundsText = plant.TryGetVisualBounds(out var b) ? $"center={b.center.ToString("F2")} size={b.size.ToString("F2")}" : "bounds=-";
+            sb.AppendLine($"plant {plant.CareType}: stress={F(plant.Stress)} pos={plant.transform.position.ToString("F2")} {boundsText}");
+        }
+
+        return sb.ToString();
     }
 
     private static string Escape(string text) => text.Replace("\\", "\\\\").Replace("\"", "\\\"");
 
+    private static string Num(string id, string label, string step = "any") =>
+        "<div class=\"row\">" + label + " <input type=\"number\" id=\"" + id + "\" step=\"" + step + "\"><button onclick=\"setv('" + id + "')\">OK</button></div>";
+
     private static string Page() =>
         "<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><title>Angry Garden - Debug</title>" +
         "<style>" +
-        "body{font:14px/1.4 system-ui,sans-serif;background:#14181c;color:#e6edf3;margin:24px;max-width:760px}" +
-        "h1{font-size:18px;margin:0 0 16px}" +
+        "body{font:14px/1.4 system-ui,sans-serif;background:#14181c;color:#e6edf3;margin:24px;max-width:900px}" +
+        "h1{font-size:18px;margin:0 0 16px}h2{font-size:14px;margin:0 0 8px;color:#7ee2a8}" +
         "section{background:#1c2228;border:1px solid #2b333b;border-radius:8px;padding:12px 16px;margin-bottom:12px}" +
         "label{display:flex;align-items:center;gap:8px;margin:6px 0}" +
         "input[type=number]{width:110px;background:#0f1316;color:#e6edf3;border:1px solid #333c45;border-radius:4px;padding:4px 6px}" +
-        "button{background:#2d6a4f;color:#fff;border:0;border-radius:5px;padding:6px 12px;cursor:pointer}" +
+        "button{background:#2d6a4f;color:#fff;border:0;border-radius:5px;padding:6px 12px;cursor:pointer;margin:2px}" +
         "button:hover{background:#357a5b}" +
-        ".row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}" +
+        ".row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0}" +
         ".plant{display:flex;justify-content:space-between;border-bottom:1px solid #262e36;padding:4px 0}" +
         ".val{color:#7ee2a8;font-variant-numeric:tabular-nums}" +
         ".err{color:#ff7b72}" +
+        "pre{white-space:pre-wrap;font:12px/1.35 ui-monospace,Consolas,monospace;color:#c9d4de;max-height:420px;overflow:auto;background:#0f1316;padding:10px;border-radius:6px}" +
         "</style></head><body>" +
         "<h1>Angry Garden - отладка (только локально)</h1>" +
-        "<section><div class=\"row\">" +
+        "<section><h2>Раунд</h2><div class=\"row\">" +
         "<button onclick=\"fetch('/api/start',{method:'POST',cache:'no-store'}).then(refresh)\">Старт</button>" +
         "<button onclick=\"fetch('/api/pause',{method:'POST',cache:'no-store'}).then(refresh)\">Пауза</button>" +
         "<button onclick=\"fetch('/api/reset',{method:'POST',cache:'no-store'}).then(refresh)\">Сброс</button>" +
-        "<span id=\"status\">...</span>" +
-        "</div></section>" +
-        "<section><div class=\"row\"><b>Управление (ПК, редактор):</b>" +
+        "<span id=\"status\">...</span></div>" +
+        "<div class=\"row\"><b>Сложность:</b>" +
+        "<button onclick=\"setv('difficulty',0)\">Лёгкая</button>" +
+        "<button onclick=\"setv('difficulty',1)\">Средняя</button>" +
+        "<button onclick=\"setv('difficulty',2)\">Тяжёлая</button>" +
+        "<span id=\"diff\"></span></div>" +
+        Num("timer", "Осталось секунд") +
+        Num("stressRate", "Скорость роста стресса, %/с") +
+        "</section>" +
+        "<section><h2>Управление</h2><div class=\"row\">" +
         "<button onclick=\"fetch('/api/input?mode=desktop',{method:'POST',cache:'no-store'}).then(refresh)\">Мышь+WASD</button>" +
         "<button onclick=\"fetch('/api/input?mode=vr',{method:'POST',cache:'no-store'}).then(refresh)\">VR-контроллеры</button>" +
         "<span id=\"input\"></span></div></section>" +
-        "<section>" +
-        "<label><input type=\"checkbox\" id=\"stress\" onchange=\"cmd('stress='+(this.checked?1:0))\"> Стресс растений включён</label>" +
-        "<div class=\"row\">Скорость роста стресса, %/с <input type=\"number\" id=\"rate\" step=\"0.1\" min=\"0\" value=\"1\">" +
-        "<button onclick=\"cmd('stressRate='+document.getElementById('rate').value)\">Применить</button></div>" +
-        "<div class=\"row\">Осталось секунд <input type=\"number\" id=\"timer\" step=\"1\" min=\"0\" value=\"300\">" +
-        "<button onclick=\"cmd('timer='+document.getElementById('timer').value)\">Выставить</button></div>" +
+        "<section><h2>Растения и стресс</h2>" +
+        "<label><input type=\"checkbox\" id=\"stress\" onchange=\"setv('stress', this.checked?1:0)\"> Стресс растений включён</label>" +
+        "<div id=\"plants\"></div>" +
+        Num("stressAll", "Стресс всем, %") +
+        Num("stressFeed", "Стресс мухоловки, %") +
+        Num("stressWater", "Стресс кувшиночника, %") +
+        Num("stressConsole", "Стресс неонового цветка, %") +
+        Num("feedReduction", "Кормление: -% за личинку") +
+        Num("waterReduction", "Полив: -% за каплю") +
         "</section>" +
-        "<section>" +
-        "<label><input type=\"checkbox\" id=\"water\" onchange=\"cmd('water='+(this.checked?1:0))\"> Water_Spawner активен</label>" +
-        "<label><input type=\"checkbox\" id=\"rain\" onchange=\"cmd('rain='+(this.checked?1:0))\"> Дождь активен</label>" +
+        "<section><h2>Фонарик</h2>" +
+        "<div class=\"row\"><label><input type=\"checkbox\" id=\"flashOn\" onchange=\"setv('flashOn', this.checked?1:0)\"> Включён</label><span id=\"flashInfo\"></span></div>" +
+        Num("flashCharge", "Заряд 0..1") +
+        Num("flashBattery", "Ресурс, с (0 = по сложности)") +
+        Num("flashNeonCare", "Успокоение неона, %/с") +
+        Num("flashAngle", "Угол луча, °") +
+        Num("flashRange", "Дальность, м") +
+        Num("flashIntensity", "Яркость") +
         "</section>" +
-        "<section><div id=\"plants\"></div></section>" +
+        "<section><h2>Лампа и рычаг</h2>" +
+        "<div class=\"row\"><label><input type=\"checkbox\" id=\"lampOn\" onchange=\"setv('lampOn', this.checked?1:0)\"> Лампа горит</label><span id=\"lampInfo\"></span></div>" +
+        Num("lampDuration", "Длительность, с") +
+        Num("lampNeonCare", "Успокоение неона, %/с") +
+        Num("lampIntensity", "Яркость лампы") +
+        Num("lampPullAngle", "Угол рычага, °") +
+        "</section>" +
+        "<section><h2>Вода</h2>" +
+        "<label><input type=\"checkbox\" id=\"water\" onchange=\"setv('water', this.checked?1:0)\"> Water_Spawner активен</label>" +
+        "<label><input type=\"checkbox\" id=\"waterEmit\" onchange=\"setv('waterEmit', this.checked?1:0)\"> Поток включён</label>" +
+        Num("waterInterval", "Интервал капель, с") +
+        Num("waterSpeed", "Скорость вперёд, м/с") +
+        Num("waterDownSpeed", "Скорость вниз, м/с") +
+        Num("waterDropWidth", "Размер капли, м") +
+        "<div class=\"row\"><button onclick=\"setv('waterDrop',1)\">Выпустить каплю</button></div>" +
+        "</section>" +
+        "<section><h2>Личинки</h2>" +
+        Num("catSpawn", "Заспавнить сейчас, шт") +
+        Num("catRespawn", "Интервал респавна, с") +
+        Num("catMax", "Максимум живых") +
+        "<div class=\"row\"><button onclick=\"setv('catRespawnAll',1)\">Переспавнить все</button><span id=\"catInfo\"></span></div>" +
+        "</section>" +
+        "<section><h2>Погода</h2>" +
+        "<label><input type=\"checkbox\" id=\"rain\" onchange=\"setv('rain', this.checked?1:0)\"> Дождь активен</label>" +
+        "</section>" +
+        "<section><h2>Диагностика (probe)</h2><div class=\"row\"><button onclick=\"loadProbe()\">Обновить</button></div><pre id=\"probe\">...</pre></section>" +
         "<script>" +
         "const $ = id => document.getElementById(id);" +
-        "async function cmd(q){ try{ await fetch('/api/set?'+q,{cache:'no-store'}); refresh(); }catch(e){ $('status').textContent='нет связи с игрой'; } }" +
+        "async function setv(k, v){ try{ if(v===undefined){ const el=$(k); v = el.type==='checkbox' ? (el.checked?1:0) : el.value; } await fetch('/api/set?'+k+'='+encodeURIComponent(v),{cache:'no-store'}); refresh(); }catch(e){ $('status').textContent='нет связи с игрой'; } }" +
+        "function fill(id, v){ const el=$(id); if(!el) return; if(el.type==='checkbox'){ el.checked=!!v; } else if(document.activeElement!==el){ el.value=(v===undefined||v===null)?'':v; } }" +
+        "async function loadProbe(){ try{ $('probe').textContent = await (await fetch('/api/probe',{cache:'no-store'})).text(); }catch(e){ $('probe').textContent='нет связи с игрой'; } }" +
         "async function refresh(){" +
         "  try{" +
         "    const s = await (await fetch('/api/state',{cache:'no-store'})).json();" +
+        "    if(!s.flashlight){ return; }" +
         "    $('status').textContent = s.running ? (s.paused ? 'пауза' : 'раунд идёт') : 'раунд не запущен';" +
+        "    $('diff').textContent = 'сейчас: ' + ['Лёгкая','Средняя','Тяжёлая'][s.difficulty];" +
         "    $('input').textContent = 'сейчас: ' + (s.desktopMode ? 'мышь+WASD' : 'VR-контроллеры');" +
-        "    $('timer').value = Math.round(s.remaining);" +
-        "    $('stress').checked = s.stressEnabled;" +
-        "    $('water').checked = s.water;" +
-        "    $('rain').checked = s.rain;" +
-        "    $('plants').innerHTML = s.plants.map(p => '<div class=\"plant\"><span>'+p.name+'</span><span class=\"val\">'+p.value+'%</span></div>').join('');" +
+        "    fill('timer', Math.round(s.remaining));" +
+        "    fill('stress', s.stressEnabled);" +
+        "    fill('rain', s.rain);" +
+        "    fill('water', s.water);" +
+        "    fill('waterEmit', s.hose.emit);" +
+        "    fill('waterInterval', s.hose.interval); fill('waterSpeed', s.hose.speed); fill('waterDownSpeed', s.hose.downSpeed); fill('waterDropWidth', s.hose.dropWidth);" +
+        "    fill('flashOn', s.flashlight.on); fill('flashCharge', s.flashlight.charge); fill('flashBattery', s.flashlight.battery); fill('flashNeonCare', s.flashlight.neonCare);" +
+        "    fill('flashAngle', s.flashlight.angle); fill('flashRange', s.flashlight.range); fill('flashIntensity', s.flashlight.intensity);" +
+        "    $('flashInfo').textContent = 'заряд ' + Math.round(s.flashlight.charge*100) + '%, ресурс ' + s.flashlight.battery + ' с';" +
+        "    fill('lampOn', s.lamp.on); fill('lampDuration', s.lamp.duration); fill('lampNeonCare', s.lamp.neonCare); fill('lampIntensity', s.lamp.intensity); fill('lampPullAngle', s.lamp.pullAngle);" +
+        "    $('lampInfo').textContent = s.lamp.on ? ('осталось ' + s.lamp.left.toFixed(1) + ' с') : 'выключена';" +
+        "    fill('feedReduction', s.feedReduction); fill('waterReduction', s.waterReduction);" +
+        "    fill('catRespawn', s.caterpillars.respawn); fill('catMax', s.caterpillars.max);" +
+        "    $('catInfo').textContent = 'живых: ' + s.caterpillars.alive;" +
+        "    $('plants').innerHTML = s.plants.map(p => '<div class=\"plant\"><span>'+p.name+'</span><span class=\"val\">'+p.value.toFixed(1)+'%</span></div>').join('');" +
         "  }catch(e){ $('status').textContent='нет связи с игрой'; $('status').className='err'; }" +
         "}" +
         "setInterval(refresh, 1000); refresh();" +

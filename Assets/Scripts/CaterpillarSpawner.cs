@@ -2,11 +2,12 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Caterpillars (Food_Caterpillar.prefab): at round start five are placed around the rim
-/// "Feed | Plain rim"; afterwards one more is spawned every respawnInterval seconds while fewer
-/// than maxAlive are alive. They are grabbable/throwable; entering the flytrap feed zone eats
-/// them (PlantCareZone) and they are destroyed. Missed ones stay on the floor until the round ends.
-/// The static Food_Caterpillar_01..05 models from vr.blend are hidden and replaced by these.
+/// Caterpillars (Food_Caterpillar.prefab): five are placed around the rim "Feed | Plain rim" as
+/// soon as the scene loads (so they are on the plate in the menu too) and they stay kinematic on
+/// the rim until grabbed. During a round, one more is spawned every respawnInterval seconds while
+/// fewer than maxAlive are alive. Entering the flytrap feed zone eats a caterpillar (PlantCareZone)
+/// and destroys it; missed ones stay on the floor until the round ends. The static
+/// Food_Caterpillar_01..05 models from vr.blend are hidden and replaced by these.
 /// </summary>
 public sealed class CaterpillarSpawner : MonoBehaviour
 {
@@ -25,6 +26,18 @@ public sealed class CaterpillarSpawner : MonoBehaviour
     private float nextSpawn;
     private bool wasRunning;
     private float angleCursor;
+
+    public float RespawnInterval => respawnInterval;
+    public int MaxAlive => maxAlive;
+
+    public int AliveCount
+    {
+        get
+        {
+            Prune();
+            return alive.Count;
+        }
+    }
 
     public void Init()
     {
@@ -53,9 +66,12 @@ public sealed class CaterpillarSpawner : MonoBehaviour
         }
 
         rim = GardenUtil.Find("Feed | Plain rim");
-        if (rim != null) hasRim = GardenUtil.TryGetBounds(rim, out rimBounds);
+        hasRim = rim != null && GardenUtil.TryGetBounds(rim, out rimBounds);
 
-        Debug.Log($"[Food] Готов: template={(template != null ? GardenUtil.PathOf(template.transform) : "НЕ НАЙДЕН")} rim={(rim != null ? GardenUtil.PathOf(rim) : "НЕ НАЙДЕН")} rimCenter={(hasRim ? rimBounds.center.ToString("F2") : "-")} rimSize={(hasRim ? rimBounds.size.ToString("F2") : "-")}.");
+        Debug.Log($"[Food] Готов: template={(template != null ? GardenUtil.PathOf(template.transform) + " scale=" + templateScale.ToString("F2") : "НЕ НАЙДЕН")} rim={(rim != null ? GardenUtil.PathOf(rim) : "НЕ НАЙДЕН")} rimCenter={(hasRim ? rimBounds.center.ToString("F2") : "-")} rimSize={(hasRim ? rimBounds.size.ToString("F2") : "-")}.");
+
+        // Caterpillars are on the plate from the very start (menu included).
+        SpawnInitial();
     }
 
     private void Update()
@@ -66,18 +82,15 @@ public sealed class CaterpillarSpawner : MonoBehaviour
         if (running && !wasRunning)
         {
             DespawnAll();
-            for (var i = 0; i < initialCount; i++)
-            {
-                var angle = i * (360f / Mathf.Max(1, initialCount)) + Random.Range(0f, 30f);
-                SpawnAt(angle);
-            }
+            SpawnInitial();
             angleCursor = Random.Range(0f, 360f);
             nextSpawn = Time.time + respawnInterval;
-            Debug.Log($"[Food] Старт раунда: заспавнено {alive.Count} личинок на обруче, следующая через {respawnInterval:0} с.");
+            Debug.Log($"[Food] Старт раунда: {alive.Count} личинок на обруче, следующая через {respawnInterval:0} с.");
         }
         else if (!running && wasRunning)
         {
             DespawnAll();
+            SpawnInitial();
         }
         wasRunning = running;
 
@@ -91,6 +104,15 @@ public sealed class CaterpillarSpawner : MonoBehaviour
                 angleCursor += 137.5f + Random.Range(-20f, 20f);
                 SpawnAt(angleCursor);
             }
+        }
+    }
+
+    private void SpawnInitial()
+    {
+        for (var i = 0; i < initialCount; i++)
+        {
+            var angle = i * (360f / Mathf.Max(1, initialCount)) + Random.Range(0f, 30f);
+            SpawnAt(angle);
         }
     }
 
@@ -115,8 +137,15 @@ public sealed class CaterpillarSpawner : MonoBehaviour
         go.SetActive(true);
 
         GardenUtil.AddBoxColliderFromRenderers(go);
-        GardenUtil.EnsureRigidbody(go, false, 0.05f);
-        GardenUtil.EnsureGrab(go);
+        // Kinematic until grabbed: stays exactly on the rim and never falls through geometry.
+        var body = GardenUtil.EnsureRigidbody(go, true, 0.05f);
+        var grab = GardenUtil.EnsureGrab(go);
+        grab.selectEntered.AddListener(_ =>
+        {
+            if (body == null) return;
+            body.isKinematic = false;
+            body.useGravity = true;
+        });
         if (go.GetComponent<FeedableFood>() == null) go.AddComponent<FeedableFood>();
         alive.Add(go);
     }
@@ -132,5 +161,25 @@ public sealed class CaterpillarSpawner : MonoBehaviour
         foreach (var go in alive)
             if (go != null) Destroy(go);
         alive.Clear();
+    }
+
+    // ---- debug console hooks -------------------------------------------
+
+    public void SetRespawnInterval(float seconds) => respawnInterval = Mathf.Max(0.5f, seconds);
+    public void SetMaxAlive(int value) => maxAlive = Mathf.Max(0, value);
+
+    public void SpawnNow(int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            angleCursor += 137.5f + Random.Range(-20f, 20f);
+            SpawnAt(angleCursor);
+        }
+    }
+
+    public void RespawnAll()
+    {
+        DespawnAll();
+        SpawnInitial();
     }
 }

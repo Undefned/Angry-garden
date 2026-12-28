@@ -34,10 +34,21 @@ public sealed class WaterSpawner : MonoBehaviour
         emitting = true; // no tap: water flows all the time during the round
     }
 
+    public float DropInterval => dropInterval;
+    public float ForwardSpeed => forwardSpeed;
+    public float DownSpeed => initialDownSpeed;
+    public float DropWidth => dropWidth;
+    public bool Emitting => emitting;
+
     public void SetFlowSpeed(float speed)
     {
         forwardSpeed = Mathf.Max(0f, speed);
     }
+
+    public void SetInterval(float seconds) => dropInterval = Mathf.Max(0.02f, seconds);
+    public void SetDownSpeed(float speed) => initialDownSpeed = Mathf.Max(0f, speed);
+    public void SetDropWidth(float width) => dropWidth = Mathf.Max(0.03f, width);
+    public void SetEmission(bool value) => emitting = value;
 
     private void Update()
     {

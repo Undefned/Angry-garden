@@ -16,6 +16,11 @@ public sealed class PlantCareZone : MonoBehaviour
 
     public PlantStress Plant => plant;
     public PlantCareType CareType => careType;
+    public float StressReduction => stressReduction;
+    public float WaterReductionPerDrop => waterReductionPerDrop;
+
+    public void SetStressReduction(float value) => stressReduction = Mathf.Clamp(value, 0f, 100f);
+    public void SetWaterReduction(float value) => waterReductionPerDrop = Mathf.Clamp(value, 0f, 100f);
 
     private void Reset() => GetComponent<Collider>().isTrigger = true;
 

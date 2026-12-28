@@ -1,17 +1,26 @@
+using System.Collections.Generic;
+using System.Text;
 using UnityEngine;
 
 /// <summary>
 /// Runtime glue for the new vr.blend content (no scene edits, everything is found by inspector name):
 /// - stress marks Mark_Neon / Mark_Flytrap / Mark_Pitcher follow their plants' stress color;
 /// - the pitcher water zone is moved to the pitcher mouth (top of the plant's visuals);
-/// - Flashlight: grab + toggle + battery + slow care of the Neon flower;
+/// - Flashlight: grab + toggle + battery + slow care of the Neon flower (beam goes where the player looks);
 /// - SW_MainLight lever + Pendant | Diffuser lamp: 10 s of light that calms the Neon flower;
-/// - hose: grabbable lance, flexible hose follows it, Water_Spawner streams from the nozzle;
-/// - caterpillars spawn around "Feed | Plain rim".
-/// Also prints a one-time [Garden][Probe] report of the found objects to tune directions/positions.
+/// - hose: grabbable lance, flexible hose follows it, Water_Spawner streams from the nozzle where the player looks;
+/// - caterpillars around "Feed | Plain rim".
+/// Also collects a one-time [Garden][Probe] report (also served by the debug console at /api/probe).
 /// </summary>
 public sealed class GardenRuntime : MonoBehaviour
 {
+    public static readonly List<string> ProbeLines = new();
+
+    public static FlashlightController Flashlight { get; private set; }
+    public static LampLever Lever { get; private set; }
+    public static HoseController Hose { get; private set; }
+    public static CaterpillarSpawner Caterpillars { get; private set; }
+
     private static readonly string[] ProbeNames =
     {
         "vr", "Flashlight", "Flashlight_Lens", "Flashlight_Beam", "Flashlight_Grab",
@@ -32,6 +41,7 @@ public sealed class GardenRuntime : MonoBehaviour
 
     private void Awake()
     {
+        ProbeLines.Clear();
         LogProbe();
         SetupMarks();
         SetupPitcherMouth();
@@ -46,6 +56,12 @@ public sealed class GardenRuntime : MonoBehaviour
         foreach (var plant in FindObjectsByType<PlantStress>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             if (plant != null && plant.CareType == careType) return plant;
         return null;
+    }
+
+    private static void Probe(string line)
+    {
+        ProbeLines.Add(line);
+        Debug.Log(line);
     }
 
     private void SetupMarks()
@@ -105,6 +121,7 @@ public sealed class GardenRuntime : MonoBehaviour
         var controller = flashlight.GetComponent<FlashlightController>();
         if (controller == null) controller = flashlight.gameObject.AddComponent<FlashlightController>();
         controller.Init(FindPlant(PlantCareType.Console));
+        Flashlight = controller;
     }
 
     private void SetupLampLever()
@@ -119,6 +136,7 @@ public sealed class GardenRuntime : MonoBehaviour
         var controller = lever.GetComponent<LampLever>();
         if (controller == null) controller = lever.gameObject.AddComponent<LampLever>();
         controller.Init(FindPlant(PlantCareType.Console), lamp);
+        Lever = controller;
     }
 
     private void SetupHose()
@@ -134,6 +152,7 @@ public sealed class GardenRuntime : MonoBehaviour
         var controller = spawner.GetComponent<HoseController>();
         if (controller == null) controller = spawner.gameObject.AddComponent<HoseController>();
         controller.Init(lance, flexible, spawner);
+        Hose = controller;
     }
 
     private void SetupCaterpillars()
@@ -141,6 +160,7 @@ public sealed class GardenRuntime : MonoBehaviour
         var go = new GameObject("Caterpillar Spawner");
         var spawner = go.AddComponent<CaterpillarSpawner>();
         spawner.Init();
+        Caterpillars = spawner;
     }
 
     private static void LogProbe()
@@ -150,20 +170,35 @@ public sealed class GardenRuntime : MonoBehaviour
             var found = GardenUtil.FindAll(name);
             if (found.Count == 0)
             {
-                Debug.Log($"[Garden][Probe] '{name}': НЕ НАЙДЕН");
+                Probe($"[Garden][Probe] '{name}': НЕ НАЙДЕН");
                 continue;
             }
             foreach (var t in found)
             {
                 var parentScale = t.parent != null ? t.parent.lossyScale : Vector3.one;
-                Debug.Log($"[Garden][Probe] '{t.name}' path={GardenUtil.PathOf(t)} active={t.gameObject.activeInHierarchy} pos={t.position.ToString("F2")} rot={t.eulerAngles.ToString("F0")} fwd={t.forward.ToString("F2")} up={t.up.ToString("F2")} lossy={t.lossyScale.ToString("F2")} parentLossy={parentScale.ToString("F2")} {GardenUtil.DescribeBounds(t)} comps={GardenUtil.DescribeComponents(t.gameObject)}");
+                var children = new StringBuilder();
+                foreach (Transform child in t)
+                {
+                    if (children.Length > 0) children.Append(", ");
+                    children.Append(child.name);
+                }
+                var skinnedInfo = "";
+                foreach (var skinned in t.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    var bone = skinned.rootBone != null ? GardenUtil.PathOf(skinned.rootBone) : "NULL";
+                    var bones = skinned.bones != null ? skinned.bones.Length : 0;
+                    var last = skinned.bones != null && skinned.bones.Length > 0 && skinned.bones[skinned.bones.Length - 1] != null
+                        ? GardenUtil.PathOf(skinned.bones[skinned.bones.Length - 1]) : "-";
+                    skinnedInfo += $" skinned(rootBone={bone}, bones={bones}, last={last})";
+                }
+                Probe($"[Garden][Probe] '{t.name}' path={GardenUtil.PathOf(t)} active={t.gameObject.activeInHierarchy} pos={t.position.ToString("F2")} rot={t.eulerAngles.ToString("F0")} fwd={t.forward.ToString("F2")} up={t.up.ToString("F2")} lossy={t.lossyScale.ToString("F2")} parentLossy={parentScale.ToString("F2")} {GardenUtil.DescribeBounds(t)} comps={GardenUtil.DescribeComponents(t.gameObject)} children=[{children}]{skinnedInfo}");
             }
         }
 
         foreach (var light in FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             if (light == null) continue;
-            Debug.Log($"[Garden][Probe] Light '{GardenUtil.PathOf(light.transform)}' type={light.type} enabled={light.enabled} active={light.gameObject.activeInHierarchy} intensity={light.intensity:0.0} range={light.range:0.0} color={light.color}");
+            Probe($"[Garden][Probe] Light '{GardenUtil.PathOf(light.transform)}' type={light.type} enabled={light.enabled} active={light.gameObject.activeInHierarchy} intensity={light.intensity:0.0} range={light.range:0.0} color={light.color}");
         }
     }
 }

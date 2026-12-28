@@ -52,21 +52,51 @@ public static class GardenUtil
         return has;
     }
 
-    /// <summary>Adds a BoxCollider on the object itself covering its renderers, if it has no colliders at all.</summary>
+    /// <summary>
+    /// Adds a tight BoxCollider on every mesh renderer under the object (unless it already has
+    /// colliders). Tight per-renderer boxes do not stick out of the model, so physics does not
+    /// push a grabbed object out of the table it rests on.
+    /// </summary>
     public static bool AddBoxColliderFromRenderers(GameObject go)
     {
         if (go == null) return false;
         if (go.GetComponentInChildren<Collider>(true) != null) return false;
-        if (!TryGetBounds(go.transform, out var b))
+        var added = false;
+        foreach (var renderer in go.GetComponentsInChildren<Renderer>(true))
         {
-            Debug.LogWarning($"[Garden] '{go.name}': нет рендереров — коллайдер не добавлен.");
-            return false;
+            if (renderer == null) continue;
+            BoxCollider box;
+            if (renderer is SkinnedMeshRenderer skinned)
+            {
+                box = skinned.gameObject.AddComponent<BoxCollider>();
+                box.center = skinned.localBounds.center;
+                box.size = skinned.localBounds.size;
+            }
+            else if (renderer is MeshRenderer)
+            {
+                box = renderer.gameObject.AddComponent<BoxCollider>();
+                var filter = renderer.GetComponent<MeshFilter>();
+                if (filter != null && filter.sharedMesh != null)
+                {
+                    box.center = filter.sharedMesh.bounds.center;
+                    box.size = filter.sharedMesh.bounds.size;
+                }
+                else
+                {
+                    var b = renderer.bounds;
+                    box.center = renderer.transform.InverseTransformPoint(b.center);
+                    var s = renderer.transform.InverseTransformVector(b.size);
+                    box.size = new Vector3(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z));
+                }
+            }
+            else
+            {
+                continue;
+            }
+            added = true;
         }
-        var box = go.AddComponent<BoxCollider>();
-        box.center = go.transform.InverseTransformPoint(b.center);
-        var size = go.transform.InverseTransformVector(b.size);
-        box.size = new Vector3(Mathf.Abs(size.x), Mathf.Abs(size.y), Mathf.Abs(size.z));
-        return true;
+        if (!added) Debug.LogWarning($"[Garden] '{GardenUtil.PathOf(go.transform)}': нет меш-рендереров — коллайдер не добавлен.");
+        return added;
     }
 
     public static Rigidbody EnsureRigidbody(GameObject go, bool kinematic, float mass)
