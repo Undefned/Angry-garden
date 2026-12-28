@@ -26,6 +26,19 @@ public sealed class LampLever : MonoBehaviour
     [SerializeField] private float lampIntensity = 6f;
     [SerializeField] private float lampRange = 10f;
 
+    [Header("Случайное мерцание (чисто атмосфера: на успокоение не влияет)")]
+    [Tooltip("Пауза между случайными проседаниями яркости, с (от / до).")]
+    [SerializeField] private float flickerMinInterval = 5f;
+    [SerializeField] private float flickerMaxInterval = 13f;
+    [SerializeField] private float flickerMinDuration = 0.06f;
+    [SerializeField] private float flickerMaxDuration = 0.3f;
+    [Tooltip("Насколько сильно проседает яркость в худшем случае (0..1).")]
+    [SerializeField, Range(0f, 1f)] private float flickerMaxDip = 0.6f;
+
+    private float nextFlickerTime;
+    private float flickerEndTime;
+    private float flickerDip;
+
     private PlantStress neonPlant;
     private Light lampLight;
     private Quaternion restLocalRotation;
@@ -109,6 +122,8 @@ public sealed class LampLever : MonoBehaviour
         }
         lampOn = true;
         lampTimer = lampDuration;
+        nextFlickerTime = Time.time + Random.Range(flickerMinInterval, flickerMaxInterval);
+        flickerEndTime = 0f;
         if (lampLight != null)
         {
             lampLight.enabled = true;
@@ -162,12 +177,28 @@ public sealed class LampLever : MonoBehaviour
             lampTimer -= Time.deltaTime;
             if (neonPlant != null && neonPlant.IsGameRunning)
                 neonPlant.ReduceStress(NeonCarePerSecond * Time.deltaTime);
-            // Subtle warm flicker, like a real filament lamp in a storm.
+            // Subtle warm flicker, like a real filament lamp in a storm, plus occasional random
+            // dips. This is visual only: the care rate above does not depend on the flicker.
             if (lampLight != null)
-                lampLight.intensity = lampIntensity * (0.92f + 0.08f * Mathf.PerlinNoise(Time.time * 11f, 3.7f));
+            {
+                var flicker = 0.92f + 0.08f * Mathf.PerlinNoise(Time.time * 11f, 3.7f);
+                if (Time.time >= nextFlickerTime)
+                {
+                    flickerEndTime = Time.time + Random.Range(flickerMinDuration, flickerMaxDuration);
+                    nextFlickerTime = flickerEndTime + Random.Range(flickerMinInterval, flickerMaxInterval);
+                    flickerDip = Random.Range(0.35f, 1f);
+                }
+                if (Time.time < flickerEndTime)
+                {
+                    var wobble = 0.55f + 0.45f * Mathf.PerlinNoise(Time.time * 43f, 1.7f);
+                    flicker *= 1f - flickerMaxDip * flickerDip * wobble;
+                }
+                lampLight.intensity = lampIntensity * flicker;
+            }
             if (lampTimer <= 0f)
             {
                 lampOn = false;
+                flickerEndTime = 0f;
                 if (lampLight != null) lampLight.enabled = false;
                 cooldownTimer = LampCooldownNow;
                 Debug.Log($"[Lamp] Лампа погасла, рычаг возвращается. Перезарядка {cooldownTimer:0.#} с.");

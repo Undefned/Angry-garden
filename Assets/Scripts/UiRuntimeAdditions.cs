@@ -67,40 +67,55 @@ public static class UiRuntimeAdditions
         if (existing == null)
         {
             var template = FindDeep(hud, "HudTimer") ?? FindDeep(hud, "HudHeader");
-            if (template == null)
-            {
-                Debug.LogWarning("[UI] Кнопка паузы не создана: в HUD нет шаблона HudTimer/HudHeader.");
-                return;
-            }
-            var created = Object.Instantiate(template.gameObject, hud, false);
-            created.name = PauseButtonName;
-            var rect = created.GetComponent<RectTransform>();
+            // Image and Text are both UI Graphics and cannot live on the same GameObject
+            // ("Can't add 'Image' ... because a 'Text' is already added"), so the button is built
+            // from scratch: a fresh object with Image + Button and a child object with the label.
+            var buttonObject = new GameObject(PauseButtonName, typeof(RectTransform));
+            buttonObject.transform.SetParent(hud, false);
+            buttonObject.layer = hud.gameObject.layer;
+            var rect = buttonObject.GetComponent<RectTransform>();
             rect.anchorMin = rect.anchorMax = new Vector2(1f, 1f);
             rect.pivot = new Vector2(1f, 1f);
             rect.anchoredPosition = new Vector2(-24f, -24f);
             rect.sizeDelta = new Vector2(200f, 64f);
-            existing = created.transform;
 
-            var image = created.GetComponent<Image>();
-            if (image == null) image = created.AddComponent<Image>();
+            var image = buttonObject.AddComponent<Image>();
             image.color = new Color(0.05f, 0.28f, 0.22f, 0.95f);
             image.raycastTarget = true;
 
-            var label = created.GetComponent<Text>();
-            if (label == null) label = created.AddComponent<Text>();
+            var button = buttonObject.AddComponent<Button>();
+            button.targetGraphic = image;
+            var colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(0.8f, 1f, 0.9f, 1f);
+            colors.selectedColor = new Color(0.8f, 1f, 0.9f, 1f);
+            colors.pressedColor = new Color(0.6f, 0.9f, 0.75f, 1f);
+            button.colors = colors;
+
+            var labelObject = new GameObject("Label", typeof(RectTransform));
+            labelObject.transform.SetParent(buttonObject.transform, false);
+            labelObject.layer = hud.gameObject.layer;
+            var labelRect = labelObject.GetComponent<RectTransform>();
+            labelRect.anchorMin = Vector2.zero;
+            labelRect.anchorMax = Vector2.one;
+            labelRect.offsetMin = Vector2.zero;
+            labelRect.offsetMax = Vector2.zero;
+
+            var label = labelObject.AddComponent<Text>();
+            var templateText = template != null ? template.GetComponent<Text>() : null;
+            if (templateText != null && templateText.font != null) label.font = templateText.font;
+            else label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             label.text = "ПАУЗА";
             label.alignment = TextAnchor.MiddleCenter;
             label.color = Color.white;
             label.fontSize = 26;
+            label.fontStyle = FontStyle.Bold;
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.verticalOverflow = VerticalWrapMode.Overflow;
             label.raycastTarget = false;
 
-            var button = created.GetComponent<Button>();
-            if (button == null)
-            {
-                button = created.AddComponent<Button>();
-                button.targetGraphic = image;
-            }
-            Debug.Log($"[UI] Кнопка 'ПАУЗА' создана в HUD '{hud.name}' (шаблон '{template.name}'), жми её лучом контроллера или центром экрана.");
+            existing = buttonObject.transform;
+            Debug.Log($"[UI] Кнопка 'ПАУЗА' создана в HUD '{hud.name}' (шрифт={(templateText != null ? templateText.name : "встроенный")}), жми её лучом контроллера или центром экрана.");
         }
 
         existing.SetAsLastSibling();

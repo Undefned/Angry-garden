@@ -215,7 +215,9 @@ public sealed class DesktopLocomotionController : MonoBehaviour
 
         grabbed = interactable.gameObject;
         GardenUtil.StopDrop(grabbed); // grabbed again while it was still settling down
-        if (GardenRuntime.Hose != null) GardenRuntime.Hose.CancelReturn();
+        // NOTE: do NOT cancel the hose return here: this grab may be another object (caterpillar,
+        // flashlight...), and the hose must keep flying home on its own. HoseController cancels its
+        // return itself when the hose (and only the hose) is actually held.
         grabbedBody = grabbed.GetComponent<Rigidbody>();
         if (grabbedBody != null)
         {

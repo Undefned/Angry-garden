@@ -33,6 +33,7 @@ public sealed class HoseController : MonoBehaviour
     private Transform grabRoot;
     private Transform anchor;
     private WaterSpawner spawner;
+    private UnityEngine.XR.Interaction.Toolkit.Interactables.XRGrabInteractable grabInteractable;
     private Rigidbody body;
     private Vector3 localSpawnOffset;
     private bool ready;
@@ -58,6 +59,21 @@ public sealed class HoseController : MonoBehaviour
     private bool hasHome;
     private bool returning;
     private bool wasRunning;
+
+    /// <summary>True while the hose lance is actually carried by the player (desktop carry or VR grab).</summary>
+    public bool IsHeld
+    {
+        get
+        {
+            if (grabRoot == null) return false;
+            if (DesktopInputMode.IsDesktopMode)
+            {
+                var desktop = DesktopLocomotionController.Instance;
+                return desktop != null && desktop.IsHolding(grabRoot.gameObject);
+            }
+            return grabInteractable != null && grabInteractable.isSelected;
+        }
+    }
 
     public void Init(Transform lanceTransform, Transform flexibleHose, WaterSpawner waterSpawner)
     {
@@ -96,6 +112,7 @@ public sealed class HoseController : MonoBehaviour
             body = GardenUtil.EnsureRigidbody(grabRoot.gameObject, true, 0.5f);
             if (grabRoot.GetComponent<NoPhysicsGrab>() == null) grabRoot.gameObject.AddComponent<NoPhysicsGrab>();
             var grab = GardenUtil.EnsureGrab(grabRoot.gameObject);
+            grabInteractable = grab;
             grab.throwOnDetach = false;
             grab.selectEntered.AddListener(OnGrabbed);
             grab.selectExited.AddListener(OnReleased);
@@ -399,6 +416,11 @@ public sealed class HoseController : MonoBehaviour
             }
         }
         wasRunning = running;
+
+        // Water flows only while the hose is in the player's hand: no tap needed, but a hose lying
+        // at home (or returning there after release) does not water anything by itself.
+        var emit = running && IsHeld;
+        if (spawner != null && spawner.Emitting != emit) spawner.SetEmission(emit);
 
         if (!returning || grabRoot == null) return;
         // Still held in desktop mode (e.g. Start was clicked while carrying the hose): do not pull it out of the hand.
