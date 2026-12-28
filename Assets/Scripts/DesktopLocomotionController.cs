@@ -36,6 +36,9 @@ public sealed class DesktopLocomotionController : MonoBehaviour
     private GameObject grabbed;
     private Rigidbody grabbedBody;
     private bool grabClickSuppressed;
+    private bool modeLogged;
+    private bool loggedDesktopMode;
+    private bool loggedSimulator;
 
     public static DesktopLocomotionController Instance { get; private set; }
 
@@ -100,6 +103,13 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         var useSimulator = !desktopMode && !DesktopInputMode.HasRealHeadset;
         if (simulator != null && simulator.activeSelf != useSimulator)
             simulator.SetActive(useSimulator);
+        if (!modeLogged || loggedDesktopMode != desktopMode || loggedSimulator != useSimulator)
+        {
+            modeLogged = true;
+            loggedDesktopMode = desktopMode;
+            loggedSimulator = useSimulator;
+            Debug.Log($"[Input] Режим={(desktopMode ? "ПК (мышь+WASD)" : "VR-контроллеры")}, шлем={(DesktopInputMode.HasRealHeadset ? "активен" : "не активен")}, XR Device Simulator={(useSimulator ? "вкл" : "выкл")}.");
+        }
         SetProvidersEnabled(!desktopMode);
 
         if (grabbed != null && desktopMode)
