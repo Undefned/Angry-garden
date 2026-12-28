@@ -28,11 +28,12 @@ public sealed class FlashlightController : MonoBehaviour
     [SerializeField] private Color lowChargeColor = new(1f, 0.28f, 0.12f);
 
     [Header("Влияние на неоновый цветок, % стресса в секунду (Лёгкая / Средняя / Тяжёлая)")]
-    [SerializeField] private float[] neonCareByDifficulty = { 2.5f, 2.0f, 1.5f };
-    [SerializeField] private float lowChargeCareFactor = 0.6f;
+    [SerializeField] private float[] neonCareByDifficulty = { 4f, 3.5f, 3.2f };
+    [SerializeField] private float lowChargeCareFactor = 0.7f;
 
     private PlantStress neonPlant;
     private Rigidbody body;
+    private XRGrabInteractable grabInteractable;
     private Transform beamPivot;
     private Light beam;
     private Renderer[] lensRenderers;
@@ -43,9 +44,28 @@ public sealed class FlashlightController : MonoBehaviour
     private bool ready;
     private float batteryOverride; // debug console: > 0 replaces the difficulty value
     private float neonCareOverride = -1f; // debug console: >= 0 replaces the difficulty value
+    private bool debugForcedOn; // debug console "flashOn": keeps the beam on even when not held
+    private float nextAimLogTime;
 
     public bool IsOn => on;
     public float Charge => charge;
+
+    /// <summary>
+    /// True while the flashlight is actually in the player's hand: carried in desktop mode
+    /// (DesktopLocomotionController) or grabbed by a VR interactor (XRGrabInteractable.isSelected).
+    /// </summary>
+    public bool IsHeld
+    {
+        get
+        {
+            if (DesktopInputMode.IsDesktopMode)
+            {
+                var desktop = DesktopLocomotionController.Instance;
+                return desktop != null && desktop.IsHolding(gameObject);
+            }
+            return grabInteractable != null && grabInteractable.isSelected;
+        }
+    }
     public float NeonCarePerSecond
     {
         get
@@ -115,6 +135,7 @@ public sealed class FlashlightController : MonoBehaviour
         body = GardenUtil.EnsureRigidbody(gameObject, true, 0.25f); // always kinematic: no bounce, no falling through
         if (GetComponent<NoPhysicsGrab>() == null) gameObject.AddComponent<NoPhysicsGrab>();
         var grab = GardenUtil.EnsureGrab(gameObject);
+        grabInteractable = grab;
         grab.throwOnDetach = false;
         grab.selectEntered.AddListener(OnGrabbed);
         grab.selectExited.AddListener(OnReleased);
@@ -139,12 +160,21 @@ public sealed class FlashlightController : MonoBehaviour
 
         if (!running)
         {
+            debugForcedOn = false;
             if (on) on = false;
             ApplyVisual();
             return;
         }
 
-        if (TogglePressed(DesktopInputMode.IsDesktopMode))
+        // The flashlight only works in the player's hand: F / the VR primary button do nothing while
+        // it lies on the table, and letting go of a lit flashlight switches it off.
+        var held = IsHeld;
+        if (on && !held && !debugForcedOn)
+        {
+            on = false;
+            Debug.Log("[Flashlight] ВЫКЛ: фонарик не в руке.");
+        }
+        if (held && TogglePressed(DesktopInputMode.IsDesktopMode))
             Toggle();
 
         if (on)
@@ -156,10 +186,19 @@ public sealed class FlashlightController : MonoBehaviour
                 on = false;
                 Debug.Log("[Flashlight] Заряд сел — фонарик погас.");
             }
-            else if (neonPlant != null && neonPlant.IsGameRunning && HitsNeon())
+            else if (neonPlant != null && neonPlant.IsGameRunning)
             {
-                var factor = Mathf.Lerp(lowChargeCareFactor, 1f, charge);
-                neonPlant.ReduceStress(NeonCarePerSecond * factor * Time.deltaTime);
+                var hits = HitsNeon(out var reason);
+                if (hits)
+                {
+                    var factor = Mathf.Lerp(lowChargeCareFactor, 1f, charge);
+                    neonPlant.ReduceStress(NeonCarePerSecond * factor * Time.deltaTime);
+                }
+                if (Time.time >= nextAimLogTime)
+                {
+                    nextAimLogTime = Time.time + 1f;
+                    Debug.Log($"[Flashlight] луч: попадает={hits} ({reason}), успокоение {NeonCarePerSecond * Mathf.Lerp(lowChargeCareFactor, 1f, charge):0.0}%/с, стресс неона {neonPlant.Stress:0}%.");
+                }
             }
         }
 
@@ -174,7 +213,12 @@ public sealed class FlashlightController : MonoBehaviour
 
     private void OnReleased(UnityEngine.XR.Interaction.Toolkit.SelectExitEventArgs args)
     {
-        // Released in VR: lower slowly onto the surface below instead of falling / flying away.
+        // Letting go switches the beam off and lowers the flashlight slowly onto the surface below.
+        if (on && !debugForcedOn)
+        {
+            on = false;
+            Debug.Log("[Flashlight] ВЫКЛ: фонарик отпущен.");
+        }
         GardenUtil.DropToGround(transform);
     }
 
@@ -194,6 +238,7 @@ public sealed class FlashlightController : MonoBehaviour
     {
         if (value && charge <= 0f) charge = 1f;
         on = value;
+        debugForcedOn = value;
         ApplyVisual();
     }
 
@@ -209,6 +254,7 @@ public sealed class FlashlightController : MonoBehaviour
 
     private void Toggle()
     {
+        debugForcedOn = false;
         if (on)
         {
             on = false;
@@ -291,31 +337,72 @@ public sealed class FlashlightController : MonoBehaviour
         }
     }
 
-    /// <summary>True when the beam cone reaches the Neon flower and nothing blocks it.</summary>
-    private bool HitsNeon()
+    /// <summary>
+    /// True when the beam cone reaches the Neon flower and nothing blocks it. `reason` describes the
+    /// result in Russian for the once-per-second debug log.
+    /// </summary>
+    private bool HitsNeon(out string reason)
     {
-        if (neonPlant == null || beamPivot == null) return false;
-        if (!neonPlant.TryGetVisualBounds(out var bounds)) return false;
+        reason = "";
+        if (neonPlant == null || beamPivot == null)
+        {
+            reason = "нет растения или луча";
+            return false;
+        }
+        if (!neonPlant.TryGetVisualBounds(out var bounds))
+        {
+            reason = "нет границ растения";
+            return false;
+        }
         var origin = beamPivot.position;
         var direction = LookDirection();
         var toCenter = bounds.center - origin;
         var distance = toCenter.magnitude;
-        if (distance < 0.01f) return true;
-        if (distance > lightRange + bounds.extents.magnitude) return false;
+        if (distance < 0.01f)
+        {
+            reason = "внутри растения";
+            return true;
+        }
+        if (distance > lightRange + bounds.extents.magnitude)
+        {
+            reason = $"далеко: {distance:0.0} м";
+            return false;
+        }
 
+        var angle = Vector3.Angle(direction, toCenter);
         var allowedAngle = lightAngle * 0.5f + Mathf.Atan2(bounds.extents.magnitude, Mathf.Max(0.1f, distance)) * Mathf.Rad2Deg;
-        if (Vector3.Angle(direction, toCenter) > allowedAngle) return false;
+        if (angle > allowedAngle)
+        {
+            reason = $"мимо: угол {angle:0}° > {allowedAngle:0}°";
+            return false;
+        }
 
         var nearestBlocker = float.MaxValue;
+        var blockerName = "";
         var hits = Physics.RaycastAll(origin, toCenter / distance, distance, ~0, QueryTriggerInteraction.Ignore);
         foreach (var hit in hits)
         {
             if (hit.collider == null) continue;
             if (hit.collider.transform.IsChildOf(transform)) continue;
-            if (hit.collider.GetComponentInParent<PlantStress>() == neonPlant) return true;
-            if (hit.distance < nearestBlocker) nearestBlocker = hit.distance;
+            if (hit.collider.GetComponentInParent<CharacterController>() != null) continue;
+            if (hit.collider.GetComponentInParent<PlantStress>() == neonPlant)
+            {
+                reason = $"попадание, {distance:0.0} м";
+                return true;
+            }
+            if (hit.distance < nearestBlocker)
+            {
+                nearestBlocker = hit.distance;
+                blockerName = hit.collider.name;
+            }
         }
-        return nearestBlocker >= distance - 0.25f;
+        if (nearestBlocker >= distance - 0.25f)
+        {
+            reason = $"попадание, {distance:0.0} м";
+            return true;
+        }
+        reason = $"перекрыто '{blockerName}' на {nearestBlocker:0.00} м из {distance:0.00} м";
+        return false;
     }
 
     private static Transform FindDeep(Transform root, string name)

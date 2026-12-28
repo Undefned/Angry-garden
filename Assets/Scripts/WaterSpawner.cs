@@ -10,7 +10,7 @@ using UnityEngine;
 public sealed class WaterSpawner : MonoBehaviour
 {
     [SerializeField] private bool emitting = true;
-    [SerializeField, Min(0.02f)] private float dropInterval = 0.18f;
+    [SerializeField, Min(0.02f)] private float dropInterval = 0.07f;
     [SerializeField, Min(0.03f)] private float dropWidth = 0.16f;
     [SerializeField, Min(0f)] private float forwardSpeed = 0.8f;
     [SerializeField, Min(0f)] private float initialDownSpeed = 0.2f;

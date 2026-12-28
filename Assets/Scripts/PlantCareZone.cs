@@ -15,7 +15,7 @@ public sealed class PlantCareZone : MonoBehaviour
     [SerializeField, Range(0f, 100f)] private float waterReductionPerDrop = 3f;
     [Header("По сложности: Лёгкая / Средняя / Тяжёлая (пусто = общее значение выше)")]
     [SerializeField] private float[] feedReductionByDifficulty = { 30f, 30f, 30f };
-    [SerializeField] private float[] waterReductionByDifficulty = { 3f, 2.5f, 2f };
+    [SerializeField] private float[] waterReductionByDifficulty = { 0.65f, 0.5f, 0.4f };
 
     private float stressReductionOverride = -1f;
     private float waterReductionOverride = -1f;

@@ -45,6 +45,9 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         if (Instance != null) Instance.grabClickSuppressed = true;
     }
 
+    /// <summary>True while this exact object is the one carried by the player (desktop mode).</summary>
+    public bool IsHolding(GameObject go) => grabbed != null && grabbed == go;
+
     private void Awake()
     {
         Instance = this;
@@ -212,6 +215,7 @@ public sealed class DesktopLocomotionController : MonoBehaviour
 
         grabbed = interactable.gameObject;
         GardenUtil.StopDrop(grabbed); // grabbed again while it was still settling down
+        if (GardenRuntime.Hose != null) GardenRuntime.Hose.CancelReturn();
         grabbedBody = grabbed.GetComponent<Rigidbody>();
         if (grabbedBody != null)
         {
@@ -245,7 +249,8 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         if (grabbed.GetComponent<NoPhysicsGrab>() != null)
         {
             // Flashlight / hose never become dynamic bodies: no throw impulse, no falling through
-            // the floor. The object is only lowered onto the surface below it.
+            // the floor. The hose returns to the position it had at the start of the round; the
+            // flashlight is lowered slowly onto the surface below it.
             if (grabbedBody != null)
             {
                 grabbedBody.isKinematic = true;
@@ -253,8 +258,15 @@ public sealed class DesktopLocomotionController : MonoBehaviour
                 grabbedBody.linearVelocity = Vector3.zero;
                 grabbedBody.angularVelocity = Vector3.zero;
             }
-            GardenUtil.DropToGround(grabbed.transform);
-            Debug.Log($"[Grab] Отпущен {grabbed.name} (плавно опускается на поверхность).");
+            if (GardenRuntime.Hose != null && GardenRuntime.Hose.TryReturnHome(grabbed))
+            {
+                Debug.Log($"[Grab] Отпущен {grabbed.name} (возвращается на исходное место).");
+            }
+            else
+            {
+                GardenUtil.DropToGround(grabbed.transform);
+                Debug.Log($"[Grab] Отпущен {grabbed.name} (плавно опускается на поверхность).");
+            }
             grabbed = null;
             grabbedBody = null;
             return;

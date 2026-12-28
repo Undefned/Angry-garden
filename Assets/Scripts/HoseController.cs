@@ -23,6 +23,11 @@ public sealed class HoseController : MonoBehaviour
     [Tooltip("Максимальная провислость шланга, м.")]
     [SerializeField] private float maxDroop = 0.9f;
 
+    [Header("Возврат на место после отпускания")]
+    [Tooltip("Скорость, с которой шланг возвращается на позицию, запомненную в начале раунда, м/с.")]
+    [SerializeField] private float returnSpeed = 2.5f;
+    [SerializeField] private float returnTurnSpeed = 540f;
+
     private Transform lance;
     private Transform flexible;
     private Transform grabRoot;
@@ -43,9 +48,16 @@ public sealed class HoseController : MonoBehaviour
     private Vector3 dockPoint;
     private Vector3 attachLocal;
     private Transform attachPoint; // "Hose_Tail" (moves with the lance) or null -> lance.TransformPoint(attachLocal)
-    private float tipOverhang;     // how far the skinned mesh sticks out past the last bone (Hose_31), m
-    private float tipOverhangOverride = -1f; // debug console: >= 0 replaces the measured value
+    private Vector3 tipOffsetLocal; // offset of the mesh tip from the last bone (Hose_31) in the bone's local space
+    private float tipOverhangOverride = -1f; // debug console: >= 0 replaces the measured tip (shortens along the tangent)
     private readonly List<Vector3> curvePoints = new();
+
+    // Return-to-home: the lance position is remembered when a round starts and the hose goes back there on release.
+    private Vector3 homePosition;
+    private Quaternion homeRotation = Quaternion.identity;
+    private bool hasHome;
+    private bool returning;
+    private bool wasRunning;
 
     public void Init(Transform lanceTransform, Transform flexibleHose, WaterSpawner waterSpawner)
     {
@@ -187,9 +199,11 @@ public sealed class HoseController : MonoBehaviour
         }
         restDirections[count - 1] = restDirections[count - 2];
         dockPoint = restPositions[0];
-        // The skinned hose mesh sticks out past its last bone; measure by how much in the rest pose,
-        // so the snake curve can be shortened and the visible hose tip ends exactly on Hose_Tail.
-        tipOverhang = MeasureTipOverhang(skinned, restPositions[count - 1], restDirections[count - 2]);
+        // The skinned hose mesh sticks out past its last bone (Hose_31). Measure the offset of the mesh
+        // tip in the last bone's local frame, so the snake curve can end where the visible tip lands
+        // exactly on Hose_Tail.
+        tipOffsetLocal = MeasureTipOffsetLocal(skinned, hoseChain[count - 1], restRotations[count - 1], restPositions[count - 1], restDirections[count - 2]);
+        if (tipOffsetLocal.magnitude > 0.5f) tipOffsetLocal = tipOffsetLocal.normalized * 0.5f;
 
         // The free end of the hose is attached to "Hose_Tail" (the tail marker on the lance, placed in
         // the scene). It is parented to the lance so it travels with it; fallback is "Hose | Follow".
@@ -200,7 +214,7 @@ public sealed class HoseController : MonoBehaviour
                 tail.SetParent(lance, true);
             attachPoint = tail;
             attachLocal = lance != null ? lance.InverseTransformPoint(tail.position) : Vector3.zero;
-            Debug.Log($"[Hose] Змея: костей={count}, длина={hoseLength:0.00} м, док={dockPoint.ToString("F2")}, крепление к 'Hose_Tail' (world={tail.position.ToString("F2")}, local на наконечнике={attachLocal.ToString("F3")}), выступ меша за последнюю кость={tipOverhang:0.000} м, кость0='{hoseChain[0].name}', костьN='{hoseChain[count - 1].name}'.");
+            Debug.Log($"[Hose] Змея: костей={count}, длина={hoseLength:0.00} м, док={dockPoint.ToString("F2")}, крепление к 'Hose_Tail' (world={tail.position.ToString("F2")}, local на наконечнике={attachLocal.ToString("F3")}), кончик меша от кости {hoseChain[count - 1].name}: {tipOffsetLocal.magnitude:0.000} м (local={tipOffsetLocal.ToString("F3")}), кость0='{hoseChain[0].name}', костьN='{hoseChain[count - 1].name}'.");
         }
         else
         {
@@ -214,45 +228,69 @@ public sealed class HoseController : MonoBehaviour
     }
 
     /// <summary>
-    /// The skinned hose mesh extends beyond its last bone (Hose_31). Bakes the mesh once in the rest
-    /// pose and returns the farthest vertex distance along the last bone direction.
+    /// Finds the end of the hose tube: among the vertices whose dominant skin weight belongs to the
+    /// last bone (Hose_31), takes the one farthest along the last bone direction in the rest pose,
+    /// and returns its offset from the bone in the bone's local frame (needs Read/Write on vr.blend).
     /// </summary>
-    private static float MeasureTipOverhang(SkinnedMeshRenderer skinned, Vector3 lastBone, Vector3 endDirection)
+    private static Vector3 MeasureTipOffsetLocal(SkinnedMeshRenderer skinned, Transform lastBone, Quaternion lastBoneRestRotation, Vector3 lastBoneRestPosition, Vector3 endDirection)
     {
-        if (skinned == null || skinned.sharedMesh == null) return 0f;
-        Mesh baked = null;
-        try
+        if (skinned == null || skinned.sharedMesh == null || skinned.bones == null || lastBone == null) return Vector3.zero;
+        var mesh = skinned.sharedMesh;
+        if (!mesh.isReadable)
         {
-            baked = new Mesh();
-            skinned.BakeMesh(baked);
-            var vertices = baked.vertices;
-            if (vertices == null || vertices.Length == 0) return 0f;
-            var matrix = skinned.transform.localToWorldMatrix;
-            var maxAlong = 0f;
-            for (var i = 0; i < vertices.Length; i++)
+            Debug.LogWarning("[Hose] Меш шланга не читаемый (Read/Write выключен у vr.blend) — кончик шланга не измерен.");
+            return Vector3.zero;
+        }
+        var bones = skinned.bones;
+        var lastIndex = -1;
+        for (var i = 0; i < bones.Length; i++)
+        {
+            if (bones[i] == lastBone) { lastIndex = i; break; }
+        }
+        if (lastIndex < 0) return Vector3.zero;
+
+        var vertices = mesh.vertices;
+        var weights = mesh.boneWeights;
+        var bindposes = mesh.bindposes;
+        if (vertices == null || weights == null || bindposes == null) return Vector3.zero;
+        if (weights.Length != vertices.Length || lastIndex >= bindposes.Length) return Vector3.zero;
+
+        // rest world position of a vertex bound to the last bone = bone.localToWorld * bindpose * vertex
+        var boneMatrix = bones[lastIndex].localToWorldMatrix * bindposes[lastIndex];
+        var found = false;
+        var bestAlong = float.NegativeInfinity;
+        var tipWorld = Vector3.zero;
+        for (var v = 0; v < vertices.Length; v++)
+        {
+            var w = weights[v];
+            var dominant = w.weight0;
+            var dominantIndex = w.boneIndex0;
+            if (w.weight1 > dominant) { dominant = w.weight1; dominantIndex = w.boneIndex1; }
+            if (w.weight2 > dominant) { dominant = w.weight2; dominantIndex = w.boneIndex2; }
+            if (w.weight3 > dominant) { dominant = w.weight3; dominantIndex = w.boneIndex3; }
+            if (dominantIndex != lastIndex || dominant < 0.5f) continue;
+            var world = boneMatrix.MultiplyPoint3x4(vertices[v]);
+            var along = Vector3.Dot(world - lastBoneRestPosition, endDirection);
+            if (along > bestAlong)
             {
-                var world = matrix.MultiplyPoint3x4(vertices[i]);
-                var along = Vector3.Dot(world - lastBone, endDirection);
-                if (along > maxAlong) maxAlong = along;
+                bestAlong = along;
+                tipWorld = world;
+                found = true;
             }
-            return Mathf.Clamp(maxAlong, 0f, 0.8f);
         }
-        catch (System.Exception exception)
+        if (!found)
         {
-            Debug.LogWarning($"[Hose] Не удалось измерить выступ шланга за последнюю кость: {exception.Message}");
-            return 0f;
+            Debug.LogWarning($"[Hose] У кости {lastBone.name} нет вершин с доминирующим весом — кончик шланга не измерен.");
+            return Vector3.zero;
         }
-        finally
-        {
-            if (baked != null) Object.Destroy(baked);
-        }
+        return Quaternion.Inverse(lastBoneRestRotation) * (tipWorld - lastBoneRestPosition);
     }
 
-    /// <summary>Debug console: value >= 0 overrides the measured tip overhang, negative = automatic.</summary>
+    /// <summary>Debug console: value >= 0 overrides the measured tip (shortens the curve along the end tangent), negative = automatic.</summary>
     public void SetTipOverhang(float value) => tipOverhangOverride = value;
 
-    /// <summary>Current overhang of the skinned mesh past the last bone (positive = measured).</summary>
-    public float TipOverhang => tipOverhangOverride >= 0f ? tipOverhangOverride : tipOverhang;
+    /// <summary>Current distance from the last bone to the visible tip of the hose mesh.</summary>
+    public float TipOverhang => tipOverhangOverride >= 0f ? tipOverhangOverride : tipOffsetLocal.magnitude;
 
     private void UpdateSnakeHose()
     {
@@ -268,17 +306,35 @@ public sealed class HoseController : MonoBehaviour
         var droop = Mathf.Min(slack * 0.45f + 0.06f, maxDroop);
         var control = (start + end) * 0.5f + Vector3.down * (droop * 2f);
 
-        // The visible hose tip sticks out past the last bone by `overhang` along the end tangent.
-        // Pull the curve end back by that amount so the tip lands on Hose_Tail instead of poking through it.
-        var overhang = tipOverhangOverride >= 0f ? tipOverhangOverride : tipOverhang;
         var curveEnd = end;
-        if (overhang > 0.0001f)
+        var last = count - 1;
+        if (tipOverhangOverride >= 0f)
         {
+            // Manual override: shorten the curve along the end tangent by a fixed distance.
             var endTangent = end - control;
-            if (endTangent.sqrMagnitude > 1e-8f)
+            if (tipOverhangOverride > 0.0001f && endTangent.sqrMagnitude > 1e-8f)
             {
-                curveEnd = end - endTangent.normalized * Mathf.Min(overhang, distance * 0.9f);
+                curveEnd = end - endTangent.normalized * Mathf.Min(tipOverhangOverride, distance * 0.9f);
                 control = (start + curveEnd) * 0.5f + Vector3.down * (droop * 2f);
+            }
+        }
+        else if (tipOffsetLocal.sqrMagnitude > 1e-8f)
+        {
+            // The mesh tip is rigidly bound to the last bone: its world offset is boneRotation * tipOffsetLocal.
+            // Solve bonePosition + offset = end for the curve end (the bone rotation depends on the end tangent).
+            for (var iteration = 0; iteration < 4; iteration++)
+            {
+                var endTangent = curveEnd - control;
+                if (endTangent.sqrMagnitude < 1e-8f) break;
+                endTangent.Normalize();
+                var boneRotation = Quaternion.FromToRotation(restDirections[last], endTangent) * restRotations[last];
+                var tipWorldOffset = boneRotation * tipOffsetLocal;
+                var newEnd = end - tipWorldOffset;
+                if (Vector3.Distance(start, newEnd) < 0.05f) break;
+                var moved = (newEnd - curveEnd).sqrMagnitude;
+                curveEnd = newEnd;
+                control = (start + curveEnd) * 0.5f + Vector3.down * (droop * 2f);
+                if (moved < 1e-7f) break;
             }
         }
 
@@ -322,16 +378,67 @@ public sealed class HoseController : MonoBehaviour
         }
     }
 
+    private void Update()
+    {
+        if (!ready) return;
+        var game = GreenhouseGameManager.Instance;
+        var running = game != null && game.IsRunning;
+        // Remember where the hose was when the round started: that is where it returns after every release.
+        if (running && !wasRunning) CaptureHome();
+        wasRunning = running;
+
+        if (!returning || grabRoot == null) return;
+        var position = Vector3.MoveTowards(grabRoot.position, homePosition, returnSpeed * Time.deltaTime);
+        var rotation = Quaternion.RotateTowards(grabRoot.rotation, homeRotation, returnTurnSpeed * Time.deltaTime);
+        grabRoot.SetPositionAndRotation(position, rotation);
+        if ((position - homePosition).sqrMagnitude < 0.0001f && Quaternion.Angle(rotation, homeRotation) < 0.5f)
+        {
+            returning = false;
+            Debug.Log($"[Hose] Шланг вернулся на исходную позицию {homePosition.ToString("F2")}.");
+        }
+    }
+
+    private void CaptureHome()
+    {
+        if (grabRoot == null) return;
+        homePosition = grabRoot.position;
+        homeRotation = grabRoot.rotation;
+        hasHome = true;
+        returning = false;
+        Debug.Log($"[Hose] Старт раунда: исходная позиция шланга запомнена {homePosition.ToString("F2")} rot={homeRotation.eulerAngles.ToString("F0")}.");
+    }
+
+    /// <summary>
+    /// Desktop release: if this object is the hose lance, send it back to the position remembered at
+    /// round start (so the hose cannot be left lying in a flower and watering it on its own).
+    /// </summary>
+    public bool TryReturnHome(GameObject released)
+    {
+        if (grabRoot == null || released != grabRoot.gameObject || !hasHome) return false;
+        BeginReturnHome();
+        return true;
+    }
+
+    public void CancelReturn() => returning = false;
+
+    private void BeginReturnHome()
+    {
+        if (grabRoot == null || !hasHome) return;
+        returning = true;
+        Debug.Log($"[Hose] Отпущен — возвращается на исходную позицию {homePosition.ToString("F2")}.");
+    }
+
     private void OnGrabbed(UnityEngine.XR.Interaction.Toolkit.SelectEnterEventArgs args)
     {
-        // Grabbed again while it was still settling down: stop the slow drop.
+        // Grabbed again while it was returning / settling down: stop both.
+        returning = false;
         if (grabRoot != null) GardenUtil.StopDrop(grabRoot.gameObject);
     }
 
     private void OnReleased(UnityEngine.XR.Interaction.Toolkit.SelectExitEventArgs args)
     {
-        // Released in VR: settle slowly on the surface below instead of flying away / falling through.
-        if (grabRoot != null) GardenUtil.DropToGround(grabRoot);
+        // Released in VR: the hose returns to where it was at the start of the round.
+        BeginReturnHome();
     }
 
     private void OnDestroy()
