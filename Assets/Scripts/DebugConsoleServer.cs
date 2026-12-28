@@ -26,23 +26,6 @@ public sealed class DebugConsoleServer : MonoBehaviour
         if (startOnAwake)
             StartServer();
         EnsureDesktopMode();
-        AttachStressBars();
-    }
-
-    /// <summary>Adds a placeholder thermometer bar above every plant (runtime only, no scene edits).</summary>
-    private static void AttachStressBars()
-    {
-        foreach (var plant in FindObjectsByType<PlantStress>(FindObjectsInactive.Include))
-        {
-            if (plant == null) continue;
-            if (plant.GetComponent<PlantStressBar>() != null) continue;
-            var bar = plant.gameObject.AddComponent<PlantStressBar>();
-            // The bar offset is in the plant's local space; place it slightly above the plant.
-            var serialized = new UnityEditor.SerializedObject(bar);
-            serialized.FindProperty("plant").objectReferenceValue = plant;
-            serialized.ApplyModifiedPropertiesWithoutUndo();
-            Debug.Log($"[StressBar] Добавлена шкала над '{plant.name}'.");
-        }
     }
 
     /// <summary>Guarantees the desktop input-mode selector exists in the scene (Editor/PC dev builds).</summary>

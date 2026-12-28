@@ -1,32 +1,45 @@
 using UnityEngine;
 
+/// <summary>
+/// Trigger zone of a plant's "mouth":
+/// - Feed: a caterpillar (FeedableFood) entering the zone is eaten: stress drops once and it is destroyed;
+/// - Water: a water drop (WaterDrop) entering the zone is a real hit: stress drops once per drop and
+///   the drop is destroyed. Stress never changes while no drop is inside the zone.
+/// </summary>
 [RequireComponent(typeof(Collider))]
 public sealed class PlantCareZone : MonoBehaviour
 {
     [SerializeField] private PlantStress plant;
     [SerializeField] private PlantCareType careType;
     [SerializeField, Range(0f, 100f)] private float stressReduction = 30f;
+    [SerializeField, Range(0f, 100f)] private float waterReductionPerDrop = 3f;
+
+    public PlantStress Plant => plant;
+    public PlantCareType CareType => careType;
 
     private void Reset() => GetComponent<Collider>().isTrigger = true;
 
     private void OnTriggerEnter(Collider other)
     {
-        var food = other.GetComponentInParent<FeedableFood>();
-        if (food == null)
-            return;
-
-        if (plant != null)
-        plant.ApplyCare(careType, stressReduction / 30f);
+        if (plant == null || !plant.IsGameRunning) return;
 
         if (careType == PlantCareType.Feed)
+        {
+            var food = other.GetComponentInParent<FeedableFood>();
+            if (food == null) return;
+            plant.ReduceStress(stressReduction);
+            Debug.Log($"[Care] {plant.name}: кормление, стресс {plant.Stress:0}%.");
             Destroy(food.gameObject);
-    }
-
-    private void OnTriggerStay(Collider other)
-    {
-        if (careType != PlantCareType.Water || other.GetComponentInParent<WaterDrop>() == null || plant == null)
             return;
-        plant.ApplyCare(PlantCareType.Water, Time.deltaTime);
+        }
+
+        if (careType == PlantCareType.Water)
+        {
+            var drop = other.GetComponentInParent<WaterDrop>();
+            if (drop == null) return;
+            plant.ReduceStress(waterReductionPerDrop);
+            Destroy(drop.gameObject);
+        }
     }
 }
 

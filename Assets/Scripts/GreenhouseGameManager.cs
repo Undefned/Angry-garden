@@ -29,6 +29,7 @@ public sealed class GreenhouseGameManager : MonoBehaviour
     public bool IsPaused => paused;
     public float RemainingSeconds => remaining;
     public float RoundDuration => roundDuration;
+    public GameDifficulty Difficulty => difficulty;
 
     private void Awake()
     {

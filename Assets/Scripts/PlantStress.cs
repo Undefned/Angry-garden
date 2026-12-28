@@ -21,6 +21,8 @@ public sealed class PlantStress : MonoBehaviour
 
     public float Stress => stress;
     public PlantCareType CareType => careType;
+    public Color CalmColor => calmColor;
+    public Color StressedColor => stressedColor;
     public bool IsGameRunning { get; set; }
     public bool StressEnabled { get; private set; } = true;
     public System.Action<PlantStress> ReachedCriticalStress;
@@ -56,6 +58,39 @@ public sealed class PlantStress : MonoBehaviour
 
         stress = Mathf.Clamp(stress - careReductionPerSecond * seconds, 0f, 100f);
         UpdateIndicator();
+    }
+
+    /// <summary>Lowers stress by a fixed number of percent points (care zones, flashlight, lamp).</summary>
+    public void ReduceStress(float amount)
+    {
+        if (amount <= 0f) return;
+        stress = Mathf.Clamp(stress - amount, 0f, 100f);
+        UpdateIndicator();
+    }
+
+    /// <summary>World bounds of the plant's visual parts (its indicator renderers, or its children).</summary>
+    public bool TryGetVisualBounds(out Bounds bounds)
+    {
+        bounds = default;
+        var has = false;
+        if (indicators != null)
+        {
+            foreach (var renderer in indicators)
+            {
+                if (renderer == null) continue;
+                if (!has) { bounds = renderer.bounds; has = true; }
+                else bounds.Encapsulate(renderer.bounds);
+            }
+        }
+        if (has) return true;
+
+        foreach (var renderer in GetComponentsInChildren<Renderer>(true))
+        {
+            if (renderer == null || !renderer.enabled) continue;
+            if (!has) { bounds = renderer.bounds; has = true; }
+            else bounds.Encapsulate(renderer.bounds);
+        }
+        return has;
     }
 
     public void ResetStress(float value) { stress = Mathf.Clamp(value, 0f, 100f); UpdateIndicator(); }

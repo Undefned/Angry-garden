@@ -205,6 +205,15 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         if (interactable == null)
             return;
 
+        // Levers are clicked, not carried: the click only pulls the lever.
+        var lever = interactable.GetComponent<LampLever>();
+        if (lever != null)
+        {
+            lever.Activate();
+            Debug.Log($"[Grab] Рычаг {interactable.name} дёрнут.");
+            return;
+        }
+
         grabbed = interactable.gameObject;
         grabbedBody = grabbed.GetComponent<Rigidbody>();
         if (grabbedBody != null)

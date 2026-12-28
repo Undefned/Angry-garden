@@ -13,6 +13,8 @@ using UnityEngine.UI;
 public sealed class DesktopUiRaycaster : MonoBehaviour
 {
     [SerializeField] private Camera viewCamera;
+    [Tooltip("Допуск клика вокруг кнопки в пикселях экрана: центр экрана может быть чуть мимо кнопки.")]
+    [SerializeField] private float clickTolerancePixels = 80f;
 
     private readonly List<Canvas> canvases = new();
     private bool missLogged;
@@ -142,7 +144,22 @@ public sealed class DesktopUiRaycaster : MonoBehaviour
                 if (Vector3.Dot(ray.direction, rect.forward) >= 0f) continue; // back side of the canvas
 
                 var local = rect.InverseTransformPoint(ray.GetPoint(distance));
-                if (!rect.rect.Contains(new Vector2(local.x, local.y))) continue;
+                var hitRect = rect.rect;
+                if (clickTolerancePixels > 0f)
+                {
+                    var p0 = viewCamera.WorldToScreenPoint(rect.position);
+                    var p1 = viewCamera.WorldToScreenPoint(rect.position + rect.up * hitRect.height);
+                    var pixelsPerUnit = Vector2.Distance(p0, p1) / Mathf.Max(0.0001f, hitRect.height);
+                    if (pixelsPerUnit > 0.0001f)
+                    {
+                        var tolerance = clickTolerancePixels / pixelsPerUnit;
+                        hitRect.xMin -= tolerance;
+                        hitRect.xMax += tolerance;
+                        hitRect.yMin -= tolerance;
+                        hitRect.yMax += tolerance;
+                    }
+                }
+                if (!hitRect.Contains(new Vector2(local.x, local.y))) continue;
 
                 if (distance < bestDistance)
                 {
