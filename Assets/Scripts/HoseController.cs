@@ -61,8 +61,10 @@ public sealed class HoseController : MonoBehaviour
             GardenUtil.DetachToRoot(grabRoot);
             GardenUtil.AddBoxColliderFromRenderers(grabRoot.gameObject);
             body = GardenUtil.EnsureRigidbody(grabRoot.gameObject, true, 0.5f);
+            if (grabRoot.GetComponent<NoPhysicsGrab>() == null) grabRoot.gameObject.AddComponent<NoPhysicsGrab>();
             var grab = GardenUtil.EnsureGrab(grabRoot.gameObject);
-            grab.selectEntered.AddListener(OnGrabbed);
+            grab.throwOnDetach = false;
+            grab.selectExited.AddListener(OnReleased);
             AttachFlexible();
         }
         else
@@ -133,13 +135,10 @@ public sealed class HoseController : MonoBehaviour
         }
     }
 
-    private void OnGrabbed(UnityEngine.XR.Interaction.Toolkit.SelectEnterEventArgs args)
+    private void OnReleased(UnityEngine.XR.Interaction.Toolkit.SelectExitEventArgs args)
     {
-        if (body != null)
-        {
-            body.isKinematic = false;
-            body.useGravity = true;
-        }
+        // Released in VR: settle on the surface below instead of flying away / falling through.
+        if (grabRoot != null) GardenUtil.DropToGround(grabRoot);
     }
 
     private void OnDestroy()
@@ -147,7 +146,7 @@ public sealed class HoseController : MonoBehaviour
         if (grabRoot != null)
         {
             var grab = grabRoot.GetComponent<UnityEngine.XR.Interaction.Toolkit.Interactables.XRGrabInteractable>();
-            if (grab != null) grab.selectEntered.RemoveListener(OnGrabbed);
+            if (grab != null) grab.selectExited.RemoveListener(OnReleased);
         }
     }
 

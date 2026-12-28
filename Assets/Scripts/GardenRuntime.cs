@@ -88,25 +88,37 @@ public sealed class GardenRuntime : MonoBehaviour
 
     private void SetupPitcherMouth()
     {
+        // The mark Mark_Pitcher sits at the flower itself, so the water zone is placed on it.
+        var mark = GardenUtil.Find("Mark_Pitcher");
+        var markBounds = default(Bounds);
+        var hasMark = mark != null && GardenUtil.TryGetBounds(mark, out markBounds);
         foreach (var zone in FindObjectsByType<PlantCareZone>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
         {
             if (zone == null || zone.CareType != PlantCareType.Water) continue;
             var plant = zone.Plant;
-            if (plant == null || !plant.TryGetVisualBounds(out var bounds))
+            Vector3 mouth;
+            if (hasMark)
             {
-                Debug.LogWarning("[Garden] Зона полива: не удалось вычислить пасть кувшиночника.");
+                mouth = markBounds.center;
+            }
+            else if (plant != null && plant.TryGetVisualBounds(out var bounds))
+            {
+                mouth = new Vector3(bounds.center.x, bounds.max.y - bounds.size.y * 0.12f, bounds.center.z);
+            }
+            else
+            {
+                Debug.LogWarning("[Garden] Зона полива: не удалось вычислить место кувшиночника (нет Mark_Pitcher и границ растения).");
                 continue;
             }
-            var mouth = new Vector3(bounds.center.x, bounds.max.y - bounds.size.y * 0.12f, bounds.center.z);
             var oldPosition = zone.transform.position;
             zone.transform.position = mouth;
             zone.transform.rotation = Quaternion.identity;
             if (zone.GetComponent<Collider>() is BoxCollider box)
             {
                 box.center = Vector3.zero;
-                box.size = new Vector3(0.36f, 0.36f, 0.36f);
+                box.size = new Vector3(0.7f, 0.7f, 0.7f);
             }
-            Debug.Log($"[Garden] Зона полива перенесена к пасти: {oldPosition.ToString("F2")} -> {mouth.ToString("F2")} (границы растения center={bounds.center.ToString("F2")} size={bounds.size.ToString("F2")}).");
+            Debug.Log($"[Garden] Зона полива перенесена к кувшиночнику ({(hasMark ? "по Mark_Pitcher" : "верх растения")}): {oldPosition.ToString("F2")} -> {mouth.ToString("F2")}.");
         }
     }
 
@@ -132,7 +144,8 @@ public sealed class GardenRuntime : MonoBehaviour
             Debug.LogWarning("[Garden] 'SW_MainLight' не найден в сцене.");
             return;
         }
-        var lamp = GardenUtil.Find("Pendant | Diffuser") ?? GardenUtil.Find("MainLight_Pendant");
+        // Prefer the pendant root: its child "Light" is the lamp's own light source.
+        var lamp = GardenUtil.Find("MainLight_Pendant") ?? GardenUtil.Find("Pendant | Diffuser");
         var controller = lever.GetComponent<LampLever>();
         if (controller == null) controller = lever.gameObject.AddComponent<LampLever>();
         controller.Init(FindPlant(PlantCareType.Console), lamp);

@@ -101,10 +101,11 @@ public sealed class FlashlightController : MonoBehaviour
         // Holdable in the VR path (XRGrabInteractable) and in the desktop path (center-ray + LMB).
         GardenUtil.DetachToRoot(transform);
         GardenUtil.AddBoxColliderFromRenderers(gameObject);
-        body = GardenUtil.EnsureRigidbody(gameObject, true, 0.25f); // kinematic until grabbed: no table bounce
+        body = GardenUtil.EnsureRigidbody(gameObject, true, 0.25f); // always kinematic: no bounce, no falling through
+        if (GetComponent<NoPhysicsGrab>() == null) gameObject.AddComponent<NoPhysicsGrab>();
         var grab = GardenUtil.EnsureGrab(gameObject);
-        grab.throwOnDetach = true;
-        grab.selectEntered.AddListener(OnGrabbed);
+        grab.throwOnDetach = false;
+        grab.selectExited.AddListener(OnReleased);
 
         ready = true;
         Debug.Log($"[Flashlight] Готов: '{GardenUtil.PathOf(transform)}' pos={transform.position.ToString("F2")} beam='{(beamPivot != null ? GardenUtil.PathOf(beamPivot) : "нет")}' beamPos={(beamPivot != null ? beamPivot.position.ToString("F2") : "-")} lens={(lens != null ? lens.name : "нет")} bounds={GardenUtil.DescribeBounds(transform)}.");
@@ -153,19 +154,16 @@ public sealed class FlashlightController : MonoBehaviour
         ApplyVisual();
     }
 
-    private void OnGrabbed(UnityEngine.XR.Interaction.Toolkit.SelectEnterEventArgs args)
+    private void OnReleased(UnityEngine.XR.Interaction.Toolkit.SelectExitEventArgs args)
     {
-        if (body != null)
-        {
-            body.isKinematic = false;
-            body.useGravity = true;
-        }
+        // Released in VR: lower onto the surface below instead of falling / flying away.
+        GardenUtil.DropToGround(transform);
     }
 
     private void OnDestroy()
     {
         var grab = GetComponent<XRGrabInteractable>();
-        if (grab != null) grab.selectEntered.RemoveListener(OnGrabbed);
+        if (grab != null) grab.selectExited.RemoveListener(OnReleased);
     }
 
     // ---- debug console hooks -------------------------------------------

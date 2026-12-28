@@ -13,7 +13,8 @@ public sealed class LampLever : MonoBehaviour
     [SerializeField] private float lampDuration = 10f;
     [SerializeField] private float neonCarePerSecond = 12f;
     [SerializeField] private float pullAngle = -35f;
-    [SerializeField] private Vector3 pullAxisLocal = Vector3.right;
+    [Tooltip("Ось вращения рычага в локальных координатах объекта (Z = вперёд/назад, 'на себя').")]
+    [SerializeField] private Vector3 pullAxisLocal = Vector3.forward;
 
     [Header("Лампа")]
     [SerializeField] private Color lampColor = new(1f, 0.84f, 0.62f);
@@ -43,6 +44,8 @@ public sealed class LampLever : MonoBehaviour
         {
             lampLight = lampObject.GetComponentInChildren<Light>(true);
             if (lampLight == null) lampLight = lampObject.gameObject.AddComponent<Light>();
+            // The prefab ships with an area (Rectangle) light, which URP does not render as a lamp:
+            // switch it to a regular point light at the same place.
             lampLight.type = LightType.Point;
             lampLight.color = lampColor;
             lampLight.intensity = lampIntensity;

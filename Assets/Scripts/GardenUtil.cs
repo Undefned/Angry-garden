@@ -65,38 +65,55 @@ public static class GardenUtil
         foreach (var renderer in go.GetComponentsInChildren<Renderer>(true))
         {
             if (renderer == null) continue;
-            BoxCollider box;
-            if (renderer is SkinnedMeshRenderer skinned)
+            // Skinned meshes (flexible hose) are animated and would give a huge, wrong box collider.
+            if (!(renderer is MeshRenderer)) continue;
+            var box = renderer.gameObject.AddComponent<BoxCollider>();
+            var filter = renderer.GetComponent<MeshFilter>();
+            if (filter != null && filter.sharedMesh != null)
             {
-                box = skinned.gameObject.AddComponent<BoxCollider>();
-                box.center = skinned.localBounds.center;
-                box.size = skinned.localBounds.size;
-            }
-            else if (renderer is MeshRenderer)
-            {
-                box = renderer.gameObject.AddComponent<BoxCollider>();
-                var filter = renderer.GetComponent<MeshFilter>();
-                if (filter != null && filter.sharedMesh != null)
-                {
-                    box.center = filter.sharedMesh.bounds.center;
-                    box.size = filter.sharedMesh.bounds.size;
-                }
-                else
-                {
-                    var b = renderer.bounds;
-                    box.center = renderer.transform.InverseTransformPoint(b.center);
-                    var s = renderer.transform.InverseTransformVector(b.size);
-                    box.size = new Vector3(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z));
-                }
+                box.center = filter.sharedMesh.bounds.center;
+                box.size = filter.sharedMesh.bounds.size;
             }
             else
             {
-                continue;
+                var b = renderer.bounds;
+                box.center = renderer.transform.InverseTransformPoint(b.center);
+                var s = renderer.transform.InverseTransformVector(b.size);
+                box.size = new Vector3(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z));
             }
             added = true;
         }
         if (!added) Debug.LogWarning($"[Garden] '{GardenUtil.PathOf(go.transform)}': нет меш-рендереров — коллайдер не добавлен.");
         return added;
+    }
+
+    /// <summary>
+    /// Lowers a kinematic object straight down until its lowest point rests on the first non-player
+    /// collider below it. Does nothing when there is no surface under the object.
+    /// </summary>
+    public static bool DropToGround(Transform target, float maxDistance = 15f, float gap = 0.01f)
+    {
+        if (target == null) return false;
+        if (!TryGetBounds(target, out var bounds)) return false;
+
+        var origin = new Vector3(bounds.center.x, bounds.min.y + 0.05f, bounds.center.z);
+        var hits = Physics.RaycastAll(origin, Vector3.down, maxDistance, ~0, QueryTriggerInteraction.Ignore);
+        var best = float.MaxValue;
+        foreach (var hit in hits)
+        {
+            if (hit.collider == null) continue;
+            if (hit.collider.transform.IsChildOf(target)) continue;
+            if (hit.collider.GetComponentInParent<CharacterController>() != null) continue;
+            if (hit.collider.GetComponentInParent<Camera>() != null) continue;
+            if (hit.distance < best) best = hit.distance;
+        }
+        if (best == float.MaxValue) return false;
+
+        var surfaceY = origin.y - best;
+        var delta = surfaceY + gap - bounds.min.y;
+        if (Mathf.Abs(delta) > 0.0005f)
+            target.position += Vector3.down * delta;
+        return true;
     }
 
     public static Rigidbody EnsureRigidbody(GameObject go, bool kinematic, float mass)

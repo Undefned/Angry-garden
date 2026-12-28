@@ -237,6 +237,25 @@ public sealed class DesktopLocomotionController : MonoBehaviour
     {
         if (grabbed == null)
             return;
+
+        if (grabbed.GetComponent<NoPhysicsGrab>() != null)
+        {
+            // Flashlight / hose never become dynamic bodies: no throw impulse, no falling through
+            // the floor. The object is only lowered onto the surface below it.
+            if (grabbedBody != null)
+            {
+                grabbedBody.isKinematic = true;
+                grabbedBody.useGravity = false;
+                grabbedBody.linearVelocity = Vector3.zero;
+                grabbedBody.angularVelocity = Vector3.zero;
+            }
+            GardenUtil.DropToGround(grabbed.transform);
+            Debug.Log($"[Grab] Отпущен {grabbed.name} (на поверхность).");
+            grabbed = null;
+            grabbedBody = null;
+            return;
+        }
+
         if (grabbedBody != null)
         {
             grabbedBody.isKinematic = false;
