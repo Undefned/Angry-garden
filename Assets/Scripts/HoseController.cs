@@ -105,6 +105,10 @@ public sealed class HoseController : MonoBehaviour
             Debug.LogWarning("[Hose] У 'Hose | Lance' и 'Hose | Flexible' нет мешей — шланг нельзя взять в руку, вода идёт из позиции Water_Spawner.");
         }
 
+        // Home is the hose position at GAME launch (not at round start): parking the hose on the pitcher
+        // in the menu and pressing Start must not turn the hose into a self-watering sprinkler.
+        CaptureHome("при запуске игры");
+
         // If the hose is a plain mesh (not skinned), it can only follow the lance rigidly.
         if (hoseChain == null) AttachFlexibleRigidly();
 
@@ -383,11 +387,26 @@ public sealed class HoseController : MonoBehaviour
         if (!ready) return;
         var game = GreenhouseGameManager.Instance;
         var running = game != null && game.IsRunning;
-        // Remember where the hose was when the round started: that is where it returns after every release.
-        if (running && !wasRunning) CaptureHome();
+        // Home was captured at game launch. If the hose was parked somewhere during the menu
+        // (for example left on the pitcher), the round starts by sending it back home.
+        if (running && !wasRunning && hasHome && grabRoot != null)
+        {
+            var away = (grabRoot.position - homePosition).sqrMagnitude > 0.0025f || Quaternion.Angle(grabRoot.rotation, homeRotation) > 2f;
+            if (away)
+            {
+                Debug.Log($"[Hose] Старт раунда: шланг не на месте ({grabRoot.position.ToString("F2")}) — возвращается на исходную позицию {homePosition.ToString("F2")}.");
+                returning = true;
+            }
+        }
         wasRunning = running;
 
         if (!returning || grabRoot == null) return;
+        // Still held in desktop mode (e.g. Start was clicked while carrying the hose): do not pull it out of the hand.
+        if (DesktopInputMode.IsDesktopMode && DesktopLocomotionController.Instance != null && DesktopLocomotionController.Instance.IsHolding(grabRoot.gameObject))
+        {
+            returning = false;
+            return;
+        }
         var position = Vector3.MoveTowards(grabRoot.position, homePosition, returnSpeed * Time.deltaTime);
         var rotation = Quaternion.RotateTowards(grabRoot.rotation, homeRotation, returnTurnSpeed * Time.deltaTime);
         grabRoot.SetPositionAndRotation(position, rotation);
@@ -398,19 +417,19 @@ public sealed class HoseController : MonoBehaviour
         }
     }
 
-    private void CaptureHome()
+    private void CaptureHome(string reason)
     {
         if (grabRoot == null) return;
         homePosition = grabRoot.position;
         homeRotation = grabRoot.rotation;
         hasHome = true;
         returning = false;
-        Debug.Log($"[Hose] Старт раунда: исходная позиция шланга запомнена {homePosition.ToString("F2")} rot={homeRotation.eulerAngles.ToString("F0")}.");
+        Debug.Log($"[Hose] Исходная позиция шланга запомнена ({reason}): {homePosition.ToString("F2")} rot={homeRotation.eulerAngles.ToString("F0")}.");
     }
 
     /// <summary>
     /// Desktop release: if this object is the hose lance, send it back to the position remembered at
-    /// round start (so the hose cannot be left lying in a flower and watering it on its own).
+    /// game launch (so the hose cannot be left lying in a flower and watering it on its own).
     /// </summary>
     public bool TryReturnHome(GameObject released)
     {

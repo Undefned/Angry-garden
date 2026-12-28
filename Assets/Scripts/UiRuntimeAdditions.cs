@@ -20,6 +20,9 @@ public static class UiRuntimeAdditions
     {
         SceneManager.sceneLoaded -= OnSceneLoaded;
         SceneManager.sceneLoaded += OnSceneLoaded;
+        // AfterSceneLoad runs AFTER the first scene's sceneLoaded event has already fired,
+        // so the initial scene must be processed right here (otherwise the pause button is never created).
+        OnSceneLoaded(SceneManager.GetActiveScene(), LoadSceneMode.Single);
     }
 
     private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -74,8 +77,8 @@ public static class UiRuntimeAdditions
             var rect = created.GetComponent<RectTransform>();
             rect.anchorMin = rect.anchorMax = new Vector2(1f, 1f);
             rect.pivot = new Vector2(1f, 1f);
-            rect.anchoredPosition = new Vector2(-24f, -150f);
-            rect.sizeDelta = new Vector2(230f, 72f);
+            rect.anchoredPosition = new Vector2(-24f, -24f);
+            rect.sizeDelta = new Vector2(200f, 64f);
             existing = created.transform;
 
             var image = created.GetComponent<Image>();
@@ -88,7 +91,7 @@ public static class UiRuntimeAdditions
             label.text = "ПАУЗА";
             label.alignment = TextAnchor.MiddleCenter;
             label.color = Color.white;
-            label.fontSize = 28;
+            label.fontSize = 26;
             label.raycastTarget = false;
 
             var button = created.GetComponent<Button>();

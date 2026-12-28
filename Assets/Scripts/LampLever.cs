@@ -14,9 +14,9 @@ public sealed class LampLever : MonoBehaviour
     [SerializeField] private float neonCarePerSecond = 12f;
     [Header("По сложности: Лёгкая / Средняя / Тяжёлая")]
     [Tooltip("Успокоение неонового цветка, % стресса в секунду, пока лампа горит.")]
-    [SerializeField] private float[] neonCareByDifficulty = { 12f, 8f, 6f };
+    [SerializeField] private float[] neonCareByDifficulty = { 10f, 7f, 5.5f };
     [Tooltip("Пауза после того, как лампа погасла, прежде чем рычаг можно дёрнуть снова, с.")]
-    [SerializeField] private float[] cooldownByDifficulty = { 0f, 12f, 20f };
+    [SerializeField] private float[] cooldownByDifficulty = { 8f, 14f, 20f };
     [SerializeField] private float pullAngle = 50f;
     [Tooltip("Ось вращения рычага в локальных координатах объекта (Y = третья ось; знак меняется знаком pullAngle).")]
     [SerializeField] private Vector3 pullAxisLocal = Vector3.up;

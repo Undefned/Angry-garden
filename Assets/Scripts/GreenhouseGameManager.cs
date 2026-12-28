@@ -19,9 +19,9 @@ public sealed class GreenhouseGameManager : MonoBehaviour
     [SerializeField] private float roundDuration = 300f;
 
     [Header("Сложность: рост стресса, %/с (Лёгкая / Средняя / Тяжёлая)")]
-    [SerializeField] private float[] stressRateByDifficulty = { 0.6f, 1.1f, 1.7f };
+    [SerializeField] private float[] stressRateByDifficulty = { 0.8f, 1.3f, 1.7f };
     [Tooltip("Во сколько раз ускоряется рост стресса к концу раунда (шторм усиливается).")]
-    [SerializeField] private float[] stressRampByDifficulty = { 1.2f, 1.3f, 1.45f };
+    [SerializeField] private float[] stressRampByDifficulty = { 1.3f, 1.4f, 1.55f };
 
     private float remaining;
     private GameDifficulty difficulty = GameDifficulty.Normal;

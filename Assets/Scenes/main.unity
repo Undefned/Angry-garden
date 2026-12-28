@@ -5461,9 +5461,9 @@ MonoBehaviour:
   - 30
   - 30
   waterReductionByDifficulty:
-  - 0.65
-  - 0.5
-  - 0.4
+  - 0.6
+  - 0.45
+  - 0.36
 --- !u!65 &681100990
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -6177,8 +6177,8 @@ MonoBehaviour:
   lightningMinInterval: 3.5
   lightningMaxInterval: 8
   lightningBoost: 3.2
-  clearFogDensity: 0.004
-  stormFogDensity: 0.045
+  clearFogDensity: 0.11
+  stormFogDensity: 0.15
 --- !u!4 &819976615
 Transform:
   m_ObjectHideFlags: 0
@@ -6473,13 +6473,13 @@ MonoBehaviour:
   difficultyLabel: {fileID: 935023677}
   roundDuration: 300
   stressRateByDifficulty:
-  - 0.6
-  - 1.1
+  - 0.8
+  - 1.3
   - 1.7
   stressRampByDifficulty:
-  - 1.2
   - 1.3
-  - 1.45
+  - 1.4
+  - 1.55
 --- !u!4 &851646202
 Transform:
   m_ObjectHideFlags: 0
@@ -7424,9 +7424,9 @@ MonoBehaviour:
   - 30
   - 30
   waterReductionByDifficulty:
-  - 0.65
-  - 0.5
-  - 0.4
+  - 0.6
+  - 0.45
+  - 0.36
 --- !u!65 &1018761351
 BoxCollider:
   m_ObjectHideFlags: 0

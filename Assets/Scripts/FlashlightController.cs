@@ -17,7 +17,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactables;
 public sealed class FlashlightController : MonoBehaviour
 {
     [Header("Заряд: секунды свечения для ЛЁГКАЯ / СРЕДНЯЯ / ТЯЖЁЛАЯ")]
-    [SerializeField] private float[] batterySecondsByDifficulty = { 180f, 120f, 80f };
+    [SerializeField] private float[] batterySecondsByDifficulty = { 150f, 105f, 75f };
 
     [Header("Луч")]
     [SerializeField] private float lightRange = 10f;
@@ -28,7 +28,7 @@ public sealed class FlashlightController : MonoBehaviour
     [SerializeField] private Color lowChargeColor = new(1f, 0.28f, 0.12f);
 
     [Header("Влияние на неоновый цветок, % стресса в секунду (Лёгкая / Средняя / Тяжёлая)")]
-    [SerializeField] private float[] neonCareByDifficulty = { 6f, 5f, 4.5f };
+    [SerializeField] private float[] neonCareByDifficulty = { 5.5f, 4.8f, 4.2f };
     [SerializeField] private float lowChargeCareFactor = 0.7f;
 
     private PlantStress neonPlant;

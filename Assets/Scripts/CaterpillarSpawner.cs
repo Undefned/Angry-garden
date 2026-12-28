@@ -15,7 +15,7 @@ public sealed class CaterpillarSpawner : MonoBehaviour
     [SerializeField] private int maxAlive = 5;
     [SerializeField] private float respawnInterval = 30f;
     [Header("Интервал респавна по сложности, с (Лёгкая / Средняя / Тяжёлая)")]
-    [SerializeField] private float[] respawnByDifficulty = { 30f, 25f, 15f };
+    [SerializeField] private float[] respawnByDifficulty = { 32f, 20f, 14f };
     [SerializeField, Range(0.1f, 1.2f)] private float rimRadiusFactor = 0.75f;
     [SerializeField] private float spawnHeight = -0.02f;
 

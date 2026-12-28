@@ -33,8 +33,9 @@ public sealed class GreenhouseWeather : MonoBehaviour
     [SerializeField] private float lightningMaxInterval = 8f;
     [Tooltip("Насколько вспышка молнии поднимает яркость солнца.")]
     [SerializeField] private float lightningBoost = 3.2f;
-    [SerializeField] private float clearFogDensity = 0.004f;
-    [SerializeField] private float stormFogDensity = 0.045f;
+    [Tooltip("Плотность постоянного тумана (как в Silent Hill): не рассеивается ни в меню, ни в шторме, ни после победы.")]
+    [SerializeField] private float clearFogDensity = 0.11f;
+    [SerializeField] private float stormFogDensity = 0.15f;
 
     private enum WeatherPhase { Clear, Storm, Dawn }
     private WeatherPhase phase = WeatherPhase.Clear;
@@ -62,7 +63,7 @@ public sealed class GreenhouseWeather : MonoBehaviour
     private static readonly Color StormSunColor = new(0.55f, 0.66f, 0.86f);
     private static readonly Color ClearSunColor = new(1f, 0.91f, 0.76f);
     private static readonly Color DawnSunColor = new(1f, 0.72f, 0.48f);
-    private static readonly Color ClearFogColor = new(0.52f, 0.60f, 0.72f);
+    private static readonly Color ClearFogColor = new(0.32f, 0.36f, 0.44f);
     private static readonly Color StormFogColor = new(0.10f, 0.13f, 0.19f);
     private static readonly Color DawnFogColor = new(0.72f, 0.52f, 0.42f);
     private static readonly Color FlashAmbient = new(0.62f, 0.68f, 0.85f);
@@ -271,10 +272,12 @@ public sealed class GreenhouseWeather : MonoBehaviour
         RenderSettings.ambientEquatorColor = originalAmbientEquator;
         RenderSettings.ambientGroundColor = originalAmbientGround;
         RenderSettings.ambientLight = Color.Lerp(stormAmbient, clearAmbient, t);
-        RenderSettings.fog = originalFog;
-        RenderSettings.fogMode = originalFogMode;
-        RenderSettings.fogColor = originalFogColor;
-        RenderSettings.fogDensity = originalFogDensity;
+        // The fog is permanent: thick grey haze outside the greenhouse hides everything beyond it
+        // and makes even the walls inside only barely visible. It never clears to the original fog.
+        RenderSettings.fog = true;
+        RenderSettings.fogMode = FogMode.ExponentialSquared;
+        RenderSettings.fogColor = Color.Lerp(StormFogColor, ClearFogColor, Mathf.Clamp01(t));
+        RenderSettings.fogDensity = Mathf.Lerp(stormFogDensity, clearFogDensity, Mathf.Clamp01(t));
         if (sun != null)
         {
             sun.intensity = Mathf.Lerp(stormSunIntensityPeak, clearSunIntensity, t);
