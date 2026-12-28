@@ -215,6 +215,7 @@ public sealed class DesktopLocomotionController : MonoBehaviour
         }
 
         grabbed = interactable.gameObject;
+        GardenUtil.StopDrop(grabbed); // grabbed again while it was still settling down
         grabbedBody = grabbed.GetComponent<Rigidbody>();
         if (grabbedBody != null)
         {
@@ -257,7 +258,7 @@ public sealed class DesktopLocomotionController : MonoBehaviour
                 grabbedBody.angularVelocity = Vector3.zero;
             }
             GardenUtil.DropToGround(grabbed.transform);
-            Debug.Log($"[Grab] Отпущен {grabbed.name} (на поверхность).");
+            Debug.Log($"[Grab] Отпущен {grabbed.name} (плавно опускается на поверхность).");
             grabbed = null;
             grabbedBody = null;
             return;

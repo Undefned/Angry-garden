@@ -20,13 +20,15 @@ public sealed class GardenRuntime : MonoBehaviour
     public static LampLever Lever { get; private set; }
     public static HoseController Hose { get; private set; }
     public static CaterpillarSpawner Caterpillars { get; private set; }
+    public static GardenAtmosphere Atmosphere { get; private set; }
+    public static FlytrapAnimator Flytrap { get; private set; }
 
     private static readonly string[] ProbeNames =
     {
         "vr", "Flashlight", "Flashlight_Lens", "Flashlight_Beam", "Flashlight_Grab",
         "SW_MainLight", "MainLight_Switch", "MainLight_Grab", "MainLight_Housing", "MainLight_Pendant",
         "Pendant | Diffuser", "Pendant | Enamel reflector", "Pendant | Ceiling suspension", "Pendant | Safety cage",
-        "Hose | Lance", "Hose | Flexible", "Hose | Follow", "Hose | Path", "Hose | Adapter & dock",
+        "Hose | Lance", "Hose | Flexible", "Hose | Follow", "Hose_Tail", "Hose | Path", "Hose | Adapter & dock",
         "Feed | Plain rim", "Feed | Moss", "Mark_Neon", "Mark_Flytrap", "Mark_Pitcher",
         "Food_Caterpillar", "Food_Caterpillar_01", "Food_Caterpillar_02", "Food_Caterpillar_03", "Food_Caterpillar_04", "Food_Caterpillar_05"
     };
@@ -49,6 +51,8 @@ public sealed class GardenRuntime : MonoBehaviour
         SetupLampLever();
         SetupHose();
         SetupCaterpillars();
+        SetupAtmosphere();
+        SetupFlytrapAnimation();
     }
 
     public static PlantStress FindPlant(PlantCareType careType)
@@ -174,6 +178,21 @@ public sealed class GardenRuntime : MonoBehaviour
         var spawner = go.AddComponent<CaterpillarSpawner>();
         spawner.Init();
         Caterpillars = spawner;
+    }
+
+    private void SetupAtmosphere()
+    {
+        var go = new GameObject("Garden Atmosphere");
+        var atmosphere = go.AddComponent<GardenAtmosphere>();
+        atmosphere.Init(GardenUtil.Find("vr"), FindPlant(PlantCareType.Console));
+        Atmosphere = atmosphere;
+    }
+
+    private void SetupFlytrapAnimation()
+    {
+        var animator = gameObject.AddComponent<FlytrapAnimator>();
+        animator.Init(GardenUtil.Find("vr"));
+        Flytrap = animator;
     }
 
     private static void LogProbe()

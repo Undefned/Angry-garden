@@ -42,6 +42,7 @@ public sealed class HoseController : MonoBehaviour
     private float hoseLength;
     private Vector3 dockPoint;
     private Vector3 attachLocal;
+    private Transform attachPoint; // "Hose_Tail" (moves with the lance) or null -> lance.TransformPoint(attachLocal)
     private readonly List<Vector3> curvePoints = new();
 
     public void Init(Transform lanceTransform, Transform flexibleHose, WaterSpawner waterSpawner)
@@ -82,6 +83,7 @@ public sealed class HoseController : MonoBehaviour
             if (grabRoot.GetComponent<NoPhysicsGrab>() == null) grabRoot.gameObject.AddComponent<NoPhysicsGrab>();
             var grab = GardenUtil.EnsureGrab(grabRoot.gameObject);
             grab.throwOnDetach = false;
+            grab.selectEntered.AddListener(OnGrabbed);
             grab.selectExited.AddListener(OnReleased);
         }
         else
@@ -184,12 +186,26 @@ public sealed class HoseController : MonoBehaviour
         restDirections[count - 1] = restDirections[count - 2];
         dockPoint = restPositions[0];
 
-        var follow = GardenUtil.Find("Hose | Follow");
-        var attachWorld = follow != null ? follow.position : restPositions[count - 1];
-        attachLocal = lance != null ? lance.InverseTransformPoint(attachWorld) : Vector3.zero;
+        // The free end of the hose is attached to "Hose_Tail" (the tail marker on the lance, placed in
+        // the scene). It is parented to the lance so it travels with it; fallback is "Hose | Follow".
+        var tail = GardenUtil.Find("Hose_Tail");
+        if (tail != null)
+        {
+            if (lance != null && !tail.IsChildOf(lance) && !lance.IsChildOf(tail))
+                tail.SetParent(lance, true);
+            attachPoint = tail;
+            attachLocal = lance != null ? lance.InverseTransformPoint(tail.position) : Vector3.zero;
+            Debug.Log($"[Hose] Змея: костей={count}, длина={hoseLength:0.00} м, док={dockPoint.ToString("F2")}, крепление к 'Hose_Tail' (world={tail.position.ToString("F2")}, local на наконечнике={attachLocal.ToString("F3")}), кость0='{hoseChain[0].name}', костьN='{hoseChain[count - 1].name}'.");
+        }
+        else
+        {
+            var follow = GardenUtil.Find("Hose | Follow");
+            var attachWorld = follow != null ? follow.position : restPositions[count - 1];
+            attachLocal = lance != null ? lance.InverseTransformPoint(attachWorld) : Vector3.zero;
+            Debug.Log($"[Hose] Змея: костей={count}, длина={hoseLength:0.00} м, док={dockPoint.ToString("F2")}, 'Hose_Tail' не найден — крепление к 'Hose | Follow' local={attachLocal.ToString("F3")}, кость0='{hoseChain[0].name}', костьN='{hoseChain[count - 1].name}'.");
+        }
 
         skinned.updateWhenOffscreen = true;
-        Debug.Log($"[Hose] Змея: костей={count}, длина={hoseLength:0.00} м, док={dockPoint.ToString("F2")}, крепление на наконечнике local={attachLocal.ToString("F3")}, кость0='{hoseChain[0].name}', костьN='{hoseChain[count - 1].name}'.");
     }
 
     private void UpdateSnakeHose()
@@ -197,7 +213,7 @@ public sealed class HoseController : MonoBehaviour
         if (hoseChain == null || lance == null) return;
         var count = hoseChain.Length;
         var start = dockPoint;
-        var end = lance.TransformPoint(attachLocal);
+        var end = attachPoint != null ? attachPoint.position : lance.TransformPoint(attachLocal);
         var distance = Vector3.Distance(start, end);
         if (distance < 0.001f) return;
 
@@ -246,9 +262,15 @@ public sealed class HoseController : MonoBehaviour
         }
     }
 
+    private void OnGrabbed(UnityEngine.XR.Interaction.Toolkit.SelectEnterEventArgs args)
+    {
+        // Grabbed again while it was still settling down: stop the slow drop.
+        if (grabRoot != null) GardenUtil.StopDrop(grabRoot.gameObject);
+    }
+
     private void OnReleased(UnityEngine.XR.Interaction.Toolkit.SelectExitEventArgs args)
     {
-        // Released in VR: settle on the surface below instead of flying away / falling through.
+        // Released in VR: settle slowly on the surface below instead of flying away / falling through.
         if (grabRoot != null) GardenUtil.DropToGround(grabRoot);
     }
 
@@ -257,7 +279,11 @@ public sealed class HoseController : MonoBehaviour
         if (grabRoot != null)
         {
             var grab = grabRoot.GetComponent<UnityEngine.XR.Interaction.Toolkit.Interactables.XRGrabInteractable>();
-            if (grab != null) grab.selectExited.RemoveListener(OnReleased);
+            if (grab != null)
+            {
+                grab.selectEntered.RemoveListener(OnGrabbed);
+                grab.selectExited.RemoveListener(OnReleased);
+            }
         }
     }
 

@@ -105,6 +105,7 @@ public sealed class FlashlightController : MonoBehaviour
         if (GetComponent<NoPhysicsGrab>() == null) gameObject.AddComponent<NoPhysicsGrab>();
         var grab = GardenUtil.EnsureGrab(gameObject);
         grab.throwOnDetach = false;
+        grab.selectEntered.AddListener(OnGrabbed);
         grab.selectExited.AddListener(OnReleased);
 
         ready = true;
@@ -154,16 +155,26 @@ public sealed class FlashlightController : MonoBehaviour
         ApplyVisual();
     }
 
+    private void OnGrabbed(UnityEngine.XR.Interaction.Toolkit.SelectEnterEventArgs args)
+    {
+        // Grabbed again while it was still settling down: stop the slow drop.
+        GardenUtil.StopDrop(gameObject);
+    }
+
     private void OnReleased(UnityEngine.XR.Interaction.Toolkit.SelectExitEventArgs args)
     {
-        // Released in VR: lower onto the surface below instead of falling / flying away.
+        // Released in VR: lower slowly onto the surface below instead of falling / flying away.
         GardenUtil.DropToGround(transform);
     }
 
     private void OnDestroy()
     {
         var grab = GetComponent<XRGrabInteractable>();
-        if (grab != null) grab.selectExited.RemoveListener(OnReleased);
+        if (grab != null)
+        {
+            grab.selectEntered.RemoveListener(OnGrabbed);
+            grab.selectExited.RemoveListener(OnReleased);
+        }
     }
 
     // ---- debug console hooks -------------------------------------------

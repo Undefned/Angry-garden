@@ -60,13 +60,15 @@ public static class GardenUtil
     public static bool AddBoxColliderFromRenderers(GameObject go)
     {
         if (go == null) return false;
-        if (go.GetComponentInChildren<Collider>(true) != null) return false;
         var added = false;
+        var hasCollider = false;
         foreach (var renderer in go.GetComponentsInChildren<Renderer>(true))
         {
             if (renderer == null) continue;
             // Skinned meshes (flexible hose) are animated and would give a huge, wrong box collider.
             if (!(renderer is MeshRenderer)) continue;
+            // A collider that already sits on this renderer (e.g. a scene-authored one) is kept as is.
+            if (renderer.GetComponent<Collider>() != null) { hasCollider = true; continue; }
             var box = renderer.gameObject.AddComponent<BoxCollider>();
             var filter = renderer.GetComponent<MeshFilter>();
             if (filter != null && filter.sharedMesh != null)
@@ -82,14 +84,24 @@ public static class GardenUtil
                 box.size = new Vector3(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z));
             }
             added = true;
+            hasCollider = true;
         }
-        if (!added) Debug.LogWarning($"[Garden] '{GardenUtil.PathOf(go.transform)}': нет меш-рендереров — коллайдер не добавлен.");
+        if (!hasCollider) Debug.LogWarning($"[Garden] '{GardenUtil.PathOf(go.transform)}': нет меш-рендереров — коллайдер не добавлен.");
         return added;
     }
 
+    /// <summary>Скорость плавного опускания предметов на поверхность, м/с (настраивается из консоли).</summary>
+    public static float DropSpeed { get; set; } = 0.7f;
+
+    /// <summary>Ускорение при опускании, м/с² (объект начинает медленно и плавно разгоняется).</summary>
+    public static float DropAcceleration { get; set; } = 1.5f;
+
+    /// <summary>Начальная скорость в момент отпускания, м/с.</summary>
+    public static float DropStartSpeed { get; set; } = 0.08f;
+
     /// <summary>
-    /// Lowers a kinematic object straight down until its lowest point rests on the first non-player
-    /// collider below it. Does nothing when there is no surface under the object.
+    /// Starts lowering a kinematic object straight down onto the first non-player collider below it
+    /// (slowly, over time — see SlowDrop). Does nothing when there is no surface under the object.
     /// </summary>
     public static bool DropToGround(Transform target, float maxDistance = 15f, float gap = 0.01f)
     {
@@ -115,10 +127,26 @@ public static class GardenUtil
 
         var surfaceY = origin.y - best;
         var delta = surfaceY + gap - bounds.min.y; // negative = must move down
-        if (Mathf.Abs(delta) > 0.0005f)
-            target.position += Vector3.up * delta;
-        Debug.Log($"[Garden] '{target.name}' опущен на поверхность y={surfaceY:F2} (низ был {bounds.min.y:F2}).");
+        if (Mathf.Abs(delta) <= 0.0005f)
+        {
+            Debug.Log($"[Garden] '{target.name}' уже на поверхности y={surfaceY:F2}.");
+            return true;
+        }
+
+        var dropTarget = target.position + Vector3.up * delta;
+        var slow = target.GetComponent<SlowDrop>();
+        if (slow == null) slow = target.gameObject.AddComponent<SlowDrop>();
+        slow.Begin(dropTarget, DropSpeed, DropAcceleration, DropStartSpeed);
+        Debug.Log($"[Garden] '{target.name}' плавно опускается на поверхность y={surfaceY:F2} (сейчас низ {bounds.min.y:F2}, скорость {DropSpeed:0.00} м/с, ускорение {DropAcceleration:0.00} м/с²).");
         return true;
+    }
+
+    /// <summary>Stops a SlowDrop that is still in progress (the object was grabbed again).</summary>
+    public static void StopDrop(GameObject go)
+    {
+        if (go == null) return;
+        var slow = go.GetComponent<SlowDrop>();
+        if (slow != null) slow.Cancel();
     }
 
     public static Rigidbody EnsureRigidbody(GameObject go, bool kinematic, float mass)

@@ -319,6 +319,48 @@ public sealed class DebugConsoleServer : MonoBehaviour
                     lever.SetPullAngle(pullAngle);
                 break;
 
+            // ---- drop / weather / atmosphere / flytrap ----
+            case "dropSpeed":
+                if (TryFloat(value, out var dropSpeed)) GardenUtil.DropSpeed = Mathf.Max(0.05f, dropSpeed);
+                break;
+            case "dropAccel":
+                if (TryFloat(value, out var dropAccel)) GardenUtil.DropAcceleration = Mathf.Max(0.01f, dropAccel);
+                break;
+            case "stormStart":
+                var weatherForStart = FindAnyObjectByType<GreenhouseWeather>();
+                if (weatherForStart != null && TryFloat(value, out var stormStart)) weatherForStart.StormStartLevel = stormStart;
+                break;
+            case "stormRain":
+                var weatherForRain = FindAnyObjectByType<GreenhouseWeather>();
+                if (weatherForRain != null && TryFloat(value, out var stormRain)) weatherForRain.RainRateMax = stormRain;
+                break;
+            case "stormFog":
+                var weatherForFog = FindAnyObjectByType<GreenhouseWeather>();
+                if (weatherForFog != null && TryFloat(value, out var stormFog)) weatherForFog.StormFogDensity = stormFog;
+                break;
+            case "stormBoost":
+                var weatherForBoost = FindAnyObjectByType<GreenhouseWeather>();
+                if (weatherForBoost != null && TryFloat(value, out var stormBoost)) weatherForBoost.LightningBoost = stormBoost;
+                break;
+            case "stormLightning":
+                FindAnyObjectByType<GreenhouseWeather>()?.TriggerLightning();
+                break;
+            case "atmoBloom":
+                if (GardenRuntime.Atmosphere != null && TryFloat(value, out var atmoBloom)) GardenRuntime.Atmosphere.BloomIntensity = atmoBloom;
+                break;
+            case "atmoMoon":
+                if (GardenRuntime.Atmosphere != null && TryFloat(value, out var atmoMoon)) GardenRuntime.Atmosphere.MoonIntensity = atmoMoon;
+                break;
+            case "atmoVignette":
+                if (GardenRuntime.Atmosphere != null && TryFloat(value, out var atmoVignette)) GardenRuntime.Atmosphere.VignetteStorm = atmoVignette;
+                break;
+            case "flytrapChew":
+                GardenRuntime.Flytrap?.PlayChew();
+                break;
+            case "flytrapSway":
+                GardenRuntime.Flytrap?.SetSway(value == "1");
+                break;
+
             // ---- water ----
             case "water":
                 if (waterSpawner != null)
@@ -417,8 +459,26 @@ public sealed class DebugConsoleServer : MonoBehaviour
                $"\"hose\":{{\"emit\":{B(water != null && water.Emitting)},\"interval\":{F(water != null ? water.DropInterval : 0f)},\"speed\":{F(water != null ? water.ForwardSpeed : 0f)},\"downSpeed\":{F(water != null ? water.DownSpeed : 0f)},\"dropWidth\":{F(water != null ? water.DropWidth : 0f)}}}," +
                $"\"caterpillars\":{{\"alive\":{(cats != null ? cats.AliveCount : 0)},\"respawn\":{F(cats != null ? cats.RespawnInterval : 0f)},\"max\":{(cats != null ? cats.MaxAlive : 0)}}}," +
                $"\"feedReduction\":{F(feedZone.Count > 0 ? feedZone[0].StressReduction : 0f)}," +
-               $"\"waterReduction\":{F(waterZone.Count > 0 ? waterZone[0].WaterReductionPerDrop : 0f)}" +
+               $"\"waterReduction\":{F(waterZone.Count > 0 ? waterZone[0].WaterReductionPerDrop : 0f)}," +
+               $"\"drop\":{{\"speed\":{F(GardenUtil.DropSpeed)},\"accel\":{F(GardenUtil.DropAcceleration)}}}," +
+               $"\"weather\":{{{WeatherStateJson()}}}," +
+               $"\"atmosphere\":{{{AtmosphereStateJson()}}}," +
+               $"\"flytrap\":{{\"chew\":{B(GardenRuntime.Flytrap != null && GardenRuntime.Flytrap.HasChew)},\"sway\":{B(GardenRuntime.Flytrap != null && GardenRuntime.Flytrap.SwayOn)},\"chewClip\":\"{Escape(GardenRuntime.Flytrap != null ? GardenRuntime.Flytrap.ChewClipName : "-")}\",\"swayClip\":\"{Escape(GardenRuntime.Flytrap != null ? GardenRuntime.Flytrap.SwayClipName : "-")}\"}}" +
                "}";
+    }
+
+    private static string WeatherStateJson()
+    {
+        var weather = FindAnyObjectByType<GreenhouseWeather>();
+        if (weather == null) return "\"present\":false";
+        return $"\"present\":true,\"storm\":{B(weather.IsStorm)},\"level\":{F(weather.StormLevel)},\"stormStart\":{F(weather.StormStartLevel)},\"rainRate\":{F(weather.RainRateMax)},\"fog\":{F(weather.StormFogDensity)},\"lightningBoost\":{F(weather.LightningBoost)}";
+    }
+
+    private static string AtmosphereStateJson()
+    {
+        var atmosphere = GardenRuntime.Atmosphere;
+        if (atmosphere == null) return "\"present\":false";
+        return $"\"present\":true,\"storm\":{F(atmosphere.StormLevel)},\"bloom\":{F(atmosphere.BloomIntensity)},\"moon\":{F(atmosphere.MoonIntensity)},\"vignetteStorm\":{F(atmosphere.VignetteStorm)}";
     }
 
     private string BuildProbeText()
@@ -434,7 +494,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
         var spawner = waterSpawner != null ? waterSpawner.transform : null;
         if (spawner != null) sb.AppendLine($"waterSpawner pos={spawner.position.ToString("F2")} fwd={spawner.forward.ToString("F3")} parent={(spawner.parent != null ? GardenUtil.PathOf(spawner.parent) : "-")}");
 
-        foreach (var name in new[] { "Hose | Lance", "Hose | Flexible", "Hose | Follow", "Hose | Path", "Hose | Adapter & dock", "Flashlight", "Flashlight_Beam", "SW_MainLight", "Pendant | Diffuser", "Feed | Plain rim" })
+        foreach (var name in new[] { "Hose | Lance", "Hose | Flexible", "Hose | Follow", "Hose_Tail", "Hose | Path", "Hose | Adapter & dock", "Flashlight", "Flashlight_Beam", "SW_MainLight", "Pendant | Diffuser", "Feed | Plain rim" })
         {
             var t = GardenUtil.Find(name);
             if (t != null) sb.AppendLine($"{name}: pos={t.position.ToString("F2")} rot={t.eulerAngles.ToString("F0")} lossy={t.lossyScale.ToString("F2")} parent={(t.parent != null ? t.parent.name : "-")} {GardenUtil.DescribeBounds(t)}");
@@ -539,8 +599,21 @@ public sealed class DebugConsoleServer : MonoBehaviour
         Num("catMax", "Максимум живых") +
         "<div class=\"row\"><button onclick=\"setv('catRespawnAll',1)\">Переспавнить все</button><span id=\"catInfo\"></span></div>" +
         "</section>" +
-        "<section><h2>Погода</h2>" +
+        "<section><h2>Погода и атмосфера</h2>" +
         "<label><input type=\"checkbox\" id=\"rain\" onchange=\"setv('rain', this.checked?1:0)\"> Дождь активен</label>" +
+        Num("stormStart", "Шторм со старта, 0..1") +
+        Num("stormRain", "Дождь на пике, капель/с") +
+        Num("stormFog", "Туман на пике") +
+        Num("stormBoost", "Яркость молнии") +
+        "<div class=\"row\"><button onclick=\"setv('stormLightning',1)\">Молния сейчас</button><span id=\"weatherInfo\"></span></div>" +
+        Num("atmoBloom", "Bloom (свечение)") +
+        Num("atmoMoon", "Луна / холодный свет") +
+        Num("atmoVignette", "Виньетка в шторм, 0..1") +
+        "</section>" +
+        "<section><h2>Анимация мухоловки и опускание предметов</h2>" +
+        "<div class=\"row\"><button onclick=\"setv('flytrapChew',1)\">Укус / жевание</button><label><input type=\"checkbox\" id=\"flytrapSway\" onchange=\"setv('flytrapSway', this.checked?1:0)\"> Покачивание</label><span id=\"flytrapInfo\"></span></div>" +
+        Num("dropSpeed", "Скорость опускания, м/с") +
+        Num("dropAccel", "Ускорение опускания, м/с²") +
         "</section>" +
         "<section><h2>Диагностика (probe)</h2><div class=\"row\"><button onclick=\"loadProbe()\">Обновить</button></div><pre id=\"probe\">...</pre></section>" +
         "<script>" +
@@ -569,6 +642,10 @@ public sealed class DebugConsoleServer : MonoBehaviour
         "    fill('feedReduction', s.feedReduction); fill('waterReduction', s.waterReduction);" +
         "    fill('catRespawn', s.caterpillars.respawn); fill('catMax', s.caterpillars.max);" +
         "    $('catInfo').textContent = 'живых: ' + s.caterpillars.alive;" +
+        "    if(s.weather){ fill('stormStart', s.weather.stormStart); fill('stormRain', s.weather.rainRate); fill('stormFog', s.weather.fog); fill('stormBoost', s.weather.lightningBoost); $('weatherInfo').textContent = s.weather.present ? ('шторм: ' + Math.round(s.weather.level*100) + '%') : 'нет'; }" +
+        "    if(s.atmosphere){ fill('atmoBloom', s.atmosphere.bloom); fill('atmoMoon', s.atmosphere.moon); fill('atmoVignette', s.atmosphere.vignetteStorm); }" +
+        "    if(s.flytrap){ fill('flytrapSway', s.flytrap.sway); $('flytrapInfo').textContent = (s.flytrap.chew ? ('клип: ' + s.flytrap.chewClip) : 'клипов нет'); }" +
+        "    if(s.drop){ fill('dropSpeed', s.drop.speed); fill('dropAccel', s.drop.accel); }" +
         "    $('plants').innerHTML = s.plants.map(p => '<div class=\"plant\"><span>'+p.name+'</span><span class=\"val\">'+p.value.toFixed(1)+'%</span></div>').join('');" +
         "  }catch(e){ $('status').textContent='нет связи с игрой'; $('status').className='err'; }" +
         "}" +

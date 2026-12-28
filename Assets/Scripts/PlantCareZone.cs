@@ -34,6 +34,7 @@ public sealed class PlantCareZone : MonoBehaviour
             if (food == null) return;
             plant.ReduceStress(stressReduction);
             Debug.Log($"[Care] {plant.name}: кормление, стресс {plant.Stress:0}%.");
+            if (GardenRuntime.Flytrap != null) GardenRuntime.Flytrap.PlayChew();
             Destroy(food.gameObject);
             return;
         }

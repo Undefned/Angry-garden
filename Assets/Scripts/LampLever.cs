@@ -86,7 +86,11 @@ public sealed class LampLever : MonoBehaviour
         }
         lampOn = true;
         lampTimer = lampDuration;
-        if (lampLight != null) lampLight.enabled = true;
+        if (lampLight != null)
+        {
+            lampLight.enabled = true;
+            lampLight.intensity = lampIntensity;
+        }
         Debug.Log($"[Lamp] Рычаг дёрнут: лампа включена на {lampDuration:0} с.");
     }
 
@@ -133,6 +137,9 @@ public sealed class LampLever : MonoBehaviour
             lampTimer -= Time.deltaTime;
             if (neonPlant != null && neonPlant.IsGameRunning)
                 neonPlant.ReduceStress(neonCarePerSecond * Time.deltaTime);
+            // Subtle warm flicker, like a real filament lamp in a storm.
+            if (lampLight != null)
+                lampLight.intensity = lampIntensity * (0.92f + 0.08f * Mathf.PerlinNoise(Time.time * 11f, 3.7f));
             if (lampTimer <= 0f)
             {
                 lampOn = false;

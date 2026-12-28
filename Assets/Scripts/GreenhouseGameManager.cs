@@ -230,6 +230,13 @@ public sealed class GreenhouseGameManager : MonoBehaviour
             if (plant != null) plant.SetStressRate(rate);
     }
 
+    private static string PlantDisplayName(PlantStress plant) => plant == null ? "растение" : plant.CareType switch
+    {
+        PlantCareType.Feed => "Мухоловка",
+        PlantCareType.Water => "Кувшиночник",
+        _ => "Неоновый цветок"
+    };
+
     private void UpdatePlantStatus()
     {
         if (plantStatusTexts == null) return;
@@ -238,17 +245,16 @@ public sealed class GreenhouseGameManager : MonoBehaviour
             var label = plantStatusTexts[i];
             if (label == null) continue;
             if (i >= plants.Length || plants[i] == null) { label.text = "—"; continue; }
-            var name = plants[i].CareType switch
-            {
-                PlantCareType.Feed => "МУХОЛОВКА",
-                PlantCareType.Water => "КУВШИНОЧНИК",
-                _ => "НЕОНОВЫЙ ЦВЕТОК"
-            };
-            label.text = $"{name}   {Mathf.RoundToInt(plants[i].Stress)}%";
+            label.text = $"{PlantDisplayName(plants[i]).ToUpperInvariant()}   {Mathf.RoundToInt(plants[i].Stress)}%";
         }
     }
 
-    private void OnPlantFailed(PlantStress plant) => Finish(false, "ПОРАЖЕНИЕ\nРастение не пережило шторм.");
+    private void OnPlantFailed(PlantStress plant)
+    {
+        var deadName = PlantDisplayName(plant);
+        Finish(false, $"ПОРАЖЕНИЕ\nРастение погибло: {deadName}");
+        Debug.Log($"[GameFlow] Plant failed: {deadName} ({(plant != null ? plant.name : "NULL")}).");
+    }
 
     public void FinishVictory() => Finish(true, "ПОБЕДА\nТы пережил(а) шторм!");
 
