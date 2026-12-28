@@ -12,6 +12,11 @@ public sealed class LampLever : MonoBehaviour
 {
     [SerializeField] private float lampDuration = 10f;
     [SerializeField] private float neonCarePerSecond = 12f;
+    [Header("По сложности: Лёгкая / Средняя / Тяжёлая")]
+    [Tooltip("Успокоение неонового цветка, % стресса в секунду, пока лампа горит.")]
+    [SerializeField] private float[] neonCareByDifficulty = { 12f, 8f, 6f };
+    [Tooltip("Пауза после того, как лампа погасла, прежде чем рычаг можно дёрнуть снова, с.")]
+    [SerializeField] private float[] cooldownByDifficulty = { 0f, 12f, 20f };
     [SerializeField] private float pullAngle = 50f;
     [Tooltip("Ось вращения рычага в локальных координатах объекта (Y = третья ось; знак меняется знаком pullAngle).")]
     [SerializeField] private Vector3 pullAxisLocal = Vector3.up;
@@ -25,16 +30,29 @@ public sealed class LampLever : MonoBehaviour
     private Light lampLight;
     private Quaternion restLocalRotation;
     private float lampTimer;
+    private float cooldownTimer;
     private bool lampOn;
     private float pull; // 0 = rest, 1 = pulled
     private bool ready;
+    private float neonCareOverride = -1f;
+    private float cooldownOverride = -1f;
 
     public bool LampOn => lampOn;
     public float LampSecondsLeft => lampOn ? lampTimer : 0f;
     public float LampDuration => lampDuration;
-    public float NeonCarePerSecond => neonCarePerSecond;
+    public float NeonCarePerSecond => neonCareOverride >= 0f ? neonCareOverride : PickByDifficulty(neonCareByDifficulty, neonCarePerSecond);
     public float LampIntensity => lampIntensity;
     public float PullAngle => pullAngle;
+    public float LampCooldownNow => cooldownOverride >= 0f ? cooldownOverride : PickByDifficulty(cooldownByDifficulty, 0f);
+    public float CooldownLeft => cooldownTimer;
+
+    private static float PickByDifficulty(float[] values, float fallback)
+    {
+        if (values == null || values.Length == 0) return fallback;
+        var game = GreenhouseGameManager.Instance;
+        var index = Mathf.Clamp((int)(game != null ? game.Difficulty : GameDifficulty.Normal), 0, values.Length - 1);
+        return values[index];
+    }
 
     public void Init(PlantStress plant, Transform lampObject)
     {
@@ -84,6 +102,11 @@ public sealed class LampLever : MonoBehaviour
             Debug.Log("[Lamp] Лампа уже горит.");
             return;
         }
+        if (cooldownTimer > 0f)
+        {
+            Debug.Log($"[Lamp] Лампа остывает: осталось {cooldownTimer:0.0} с.");
+            return;
+        }
         lampOn = true;
         lampTimer = lampDuration;
         if (lampLight != null)
@@ -91,7 +114,7 @@ public sealed class LampLever : MonoBehaviour
             lampLight.enabled = true;
             lampLight.intensity = lampIntensity;
         }
-        Debug.Log($"[Lamp] Рычаг дёрнут: лампа включена на {lampDuration:0} с.");
+        Debug.Log($"[Lamp] Рычаг дёрнут: лампа включена на {lampDuration:0} с (успокоение {NeonCarePerSecond:0.#}%/с).");
     }
 
     // ---- debug console hooks -------------------------------------------
@@ -104,7 +127,8 @@ public sealed class LampLever : MonoBehaviour
     }
 
     public void SetDuration(float seconds) => lampDuration = Mathf.Max(0.1f, seconds);
-    public void SetNeonCare(float percentPerSecond) => neonCarePerSecond = Mathf.Max(0f, percentPerSecond);
+    public void SetNeonCare(float percentPerSecond) => neonCareOverride = Mathf.Max(0f, percentPerSecond);
+    public void SetCooldown(float seconds) => cooldownOverride = seconds < 0f ? -1f : seconds;
     public void SetPullAngle(float degrees) => pullAngle = degrees;
     public void SetIntensity(float intensity)
     {
@@ -126,6 +150,7 @@ public sealed class LampLever : MonoBehaviour
 
         if (!running)
         {
+            cooldownTimer = 0f;
             if (lampOn)
             {
                 lampOn = false;
@@ -136,7 +161,7 @@ public sealed class LampLever : MonoBehaviour
         {
             lampTimer -= Time.deltaTime;
             if (neonPlant != null && neonPlant.IsGameRunning)
-                neonPlant.ReduceStress(neonCarePerSecond * Time.deltaTime);
+                neonPlant.ReduceStress(NeonCarePerSecond * Time.deltaTime);
             // Subtle warm flicker, like a real filament lamp in a storm.
             if (lampLight != null)
                 lampLight.intensity = lampIntensity * (0.92f + 0.08f * Mathf.PerlinNoise(Time.time * 11f, 3.7f));
@@ -144,8 +169,14 @@ public sealed class LampLever : MonoBehaviour
             {
                 lampOn = false;
                 if (lampLight != null) lampLight.enabled = false;
-                Debug.Log("[Lamp] Лампа погасла, рычаг возвращается.");
+                cooldownTimer = LampCooldownNow;
+                Debug.Log($"[Lamp] Лампа погасла, рычаг возвращается. Перезарядка {cooldownTimer:0.#} с.");
             }
+        }
+        else if (cooldownTimer > 0f)
+        {
+            cooldownTimer = Mathf.Max(0f, cooldownTimer - Time.deltaTime);
+            if (cooldownTimer <= 0f) Debug.Log("[Lamp] Лампа остыла — рычаг можно дёрнуть снова.");
         }
 
         var target = lampOn ? 1f : 0f;

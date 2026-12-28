@@ -354,6 +354,14 @@ public sealed class DebugConsoleServer : MonoBehaviour
             case "atmoVignette":
                 if (GardenRuntime.Atmosphere != null && TryFloat(value, out var atmoVignette)) GardenRuntime.Atmosphere.VignetteStorm = atmoVignette;
                 break;
+            case "hoseOverhang":
+                if (GardenRuntime.Hose != null && TryFloat(value, out var hoseOverhang))
+                    GardenRuntime.Hose.SetTipOverhang(hoseOverhang < 0f ? -1f : hoseOverhang);
+                break;
+            case "lampCooldown":
+                if (lever != null && TryFloat(value, out var lampCooldown))
+                    lever.SetCooldown(lampCooldown);
+                break;
             case "flytrapChew":
                 GardenRuntime.Flytrap?.PlayChew();
                 break;
@@ -450,13 +458,15 @@ public sealed class DebugConsoleServer : MonoBehaviour
                $"\"desktopMode\":{B(DesktopInputMode.IsDesktopMode)}," +
                $"\"difficulty\":{(game != null ? (int)game.Difficulty : 1)}," +
                $"\"remaining\":{F(game != null ? game.RemainingSeconds : 0f)}," +
+               $"\"stressRate\":{F(game != null ? game.CurrentStressRate : 0f)}," +
+               $"\"stressRamp\":{F(game != null ? game.StressRamp : 1f)}," +
                $"\"stressEnabled\":{B(plants.Length > 0 && plants[0].StressEnabled)}," +
                $"\"water\":{B(waterSpawner != null && waterSpawner.activeSelf)}," +
                $"\"rain\":{B(rainParticles != null && rainParticles.activeSelf)}," +
                $"\"plants\":[{stress}]," +
                $"\"flashlight\":{{\"on\":{B(flash != null && flash.IsOn)},\"charge\":{F(flash != null ? flash.Charge : 0f)},\"battery\":{F(flash != null ? flash.BatterySecondsNow : 0f)},\"neonCare\":{F(flash != null ? flash.NeonCarePerSecond : 0f)},\"angle\":{F(flash != null ? flash.LightAngle : 0f)},\"range\":{F(flash != null ? flash.LightRange : 0f)},\"intensity\":{F(flash != null ? flash.LightIntensity : 0f)}}}," +
-               $"\"lamp\":{{\"on\":{B(lever != null && lever.LampOn)},\"left\":{F(lever != null ? lever.LampSecondsLeft : 0f)},\"duration\":{F(lever != null ? lever.LampDuration : 0f)},\"neonCare\":{F(lever != null ? lever.NeonCarePerSecond : 0f)},\"intensity\":{F(lever != null ? lever.LampIntensity : 0f)},\"pullAngle\":{F(lever != null ? lever.PullAngle : 0f)}}}," +
-               $"\"hose\":{{\"emit\":{B(water != null && water.Emitting)},\"interval\":{F(water != null ? water.DropInterval : 0f)},\"speed\":{F(water != null ? water.ForwardSpeed : 0f)},\"downSpeed\":{F(water != null ? water.DownSpeed : 0f)},\"dropWidth\":{F(water != null ? water.DropWidth : 0f)}}}," +
+               $"\"lamp\":{{\"on\":{B(lever != null && lever.LampOn)},\"left\":{F(lever != null ? lever.LampSecondsLeft : 0f)},\"duration\":{F(lever != null ? lever.LampDuration : 0f)},\"neonCare\":{F(lever != null ? lever.NeonCarePerSecond : 0f)},\"intensity\":{F(lever != null ? lever.LampIntensity : 0f)},\"pullAngle\":{F(lever != null ? lever.PullAngle : 0f)},\"cooldown\":{F(lever != null ? lever.LampCooldownNow : 0f)},\"cooldownLeft\":{F(lever != null ? lever.CooldownLeft : 0f)}}}," +
+               $"\"hose\":{{\"emit\":{B(water != null && water.Emitting)},\"interval\":{F(water != null ? water.DropInterval : 0f)},\"speed\":{F(water != null ? water.ForwardSpeed : 0f)},\"downSpeed\":{F(water != null ? water.DownSpeed : 0f)},\"dropWidth\":{F(water != null ? water.DropWidth : 0f)},\"overhang\":{F(GardenRuntime.Hose != null ? GardenRuntime.Hose.TipOverhang : 0f)}}}," +
                $"\"caterpillars\":{{\"alive\":{(cats != null ? cats.AliveCount : 0)},\"respawn\":{F(cats != null ? cats.RespawnInterval : 0f)},\"max\":{(cats != null ? cats.MaxAlive : 0)}}}," +
                $"\"feedReduction\":{F(feedZone.Count > 0 ? feedZone[0].StressReduction : 0f)}," +
                $"\"waterReduction\":{F(waterZone.Count > 0 ? waterZone[0].WaterReductionPerDrop : 0f)}," +
@@ -583,6 +593,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
         Num("lampNeonCare", "Успокоение неона, %/с") +
         Num("lampIntensity", "Яркость лампы") +
         Num("lampPullAngle", "Угол рычага, °") +
+        Num("lampCooldown", "Перезарядка лампы, с") +
         "</section>" +
         "<section><h2>Вода</h2>" +
         "<label><input type=\"checkbox\" id=\"water\" onchange=\"setv('water', this.checked?1:0)\"> Water_Spawner активен</label>" +
@@ -591,6 +602,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
         Num("waterSpeed", "Скорость вперёд, м/с") +
         Num("waterDownSpeed", "Скорость вниз, м/с") +
         Num("waterDropWidth", "Размер капли, м") +
+        Num("hoseOverhang", "Шланг: выступ за хвост, м (-1 = авто)") +
         "<div class=\"row\"><button onclick=\"setv('waterDrop',1)\">Выпустить каплю</button></div>" +
         "</section>" +
         "<section><h2>Личинки</h2>" +
@@ -633,12 +645,12 @@ public sealed class DebugConsoleServer : MonoBehaviour
         "    fill('rain', s.rain);" +
         "    fill('water', s.water);" +
         "    fill('waterEmit', s.hose.emit);" +
-        "    fill('waterInterval', s.hose.interval); fill('waterSpeed', s.hose.speed); fill('waterDownSpeed', s.hose.downSpeed); fill('waterDropWidth', s.hose.dropWidth);" +
+        "    fill('waterInterval', s.hose.interval); fill('waterSpeed', s.hose.speed); fill('waterDownSpeed', s.hose.downSpeed); fill('waterDropWidth', s.hose.dropWidth); fill('hoseOverhang', s.hose.overhang);" +
         "    fill('flashOn', s.flashlight.on); fill('flashCharge', s.flashlight.charge); fill('flashBattery', s.flashlight.battery); fill('flashNeonCare', s.flashlight.neonCare);" +
         "    fill('flashAngle', s.flashlight.angle); fill('flashRange', s.flashlight.range); fill('flashIntensity', s.flashlight.intensity);" +
         "    $('flashInfo').textContent = 'заряд ' + Math.round(s.flashlight.charge*100) + '%, ресурс ' + s.flashlight.battery + ' с';" +
-        "    fill('lampOn', s.lamp.on); fill('lampDuration', s.lamp.duration); fill('lampNeonCare', s.lamp.neonCare); fill('lampIntensity', s.lamp.intensity); fill('lampPullAngle', s.lamp.pullAngle);" +
-        "    $('lampInfo').textContent = s.lamp.on ? ('осталось ' + s.lamp.left.toFixed(1) + ' с') : 'выключена';" +
+        "    fill('lampOn', s.lamp.on); fill('lampDuration', s.lamp.duration); fill('lampNeonCare', s.lamp.neonCare); fill('lampIntensity', s.lamp.intensity); fill('lampPullAngle', s.lamp.pullAngle); fill('lampCooldown', s.lamp.cooldown);" +
+        "    $('lampInfo').textContent = s.lamp.on ? ('осталось ' + s.lamp.left.toFixed(1) + ' с') : (s.lamp.cooldownLeft > 0 ? ('остывает ' + s.lamp.cooldownLeft.toFixed(1) + ' с') : 'выключена');" +
         "    fill('feedReduction', s.feedReduction); fill('waterReduction', s.waterReduction);" +
         "    fill('catRespawn', s.caterpillars.respawn); fill('catMax', s.caterpillars.max);" +
         "    $('catInfo').textContent = 'живых: ' + s.caterpillars.alive;" +

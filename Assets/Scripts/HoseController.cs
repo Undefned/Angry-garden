@@ -43,6 +43,8 @@ public sealed class HoseController : MonoBehaviour
     private Vector3 dockPoint;
     private Vector3 attachLocal;
     private Transform attachPoint; // "Hose_Tail" (moves with the lance) or null -> lance.TransformPoint(attachLocal)
+    private float tipOverhang;     // how far the skinned mesh sticks out past the last bone (Hose_31), m
+    private float tipOverhangOverride = -1f; // debug console: >= 0 replaces the measured value
     private readonly List<Vector3> curvePoints = new();
 
     public void Init(Transform lanceTransform, Transform flexibleHose, WaterSpawner waterSpawner)
@@ -185,6 +187,9 @@ public sealed class HoseController : MonoBehaviour
         }
         restDirections[count - 1] = restDirections[count - 2];
         dockPoint = restPositions[0];
+        // The skinned hose mesh sticks out past its last bone; measure by how much in the rest pose,
+        // so the snake curve can be shortened and the visible hose tip ends exactly on Hose_Tail.
+        tipOverhang = MeasureTipOverhang(skinned, restPositions[count - 1], restDirections[count - 2]);
 
         // The free end of the hose is attached to "Hose_Tail" (the tail marker on the lance, placed in
         // the scene). It is parented to the lance so it travels with it; fallback is "Hose | Follow".
@@ -195,7 +200,7 @@ public sealed class HoseController : MonoBehaviour
                 tail.SetParent(lance, true);
             attachPoint = tail;
             attachLocal = lance != null ? lance.InverseTransformPoint(tail.position) : Vector3.zero;
-            Debug.Log($"[Hose] Змея: костей={count}, длина={hoseLength:0.00} м, док={dockPoint.ToString("F2")}, крепление к 'Hose_Tail' (world={tail.position.ToString("F2")}, local на наконечнике={attachLocal.ToString("F3")}), кость0='{hoseChain[0].name}', костьN='{hoseChain[count - 1].name}'.");
+            Debug.Log($"[Hose] Змея: костей={count}, длина={hoseLength:0.00} м, док={dockPoint.ToString("F2")}, крепление к 'Hose_Tail' (world={tail.position.ToString("F2")}, local на наконечнике={attachLocal.ToString("F3")}), выступ меша за последнюю кость={tipOverhang:0.000} м, кость0='{hoseChain[0].name}', костьN='{hoseChain[count - 1].name}'.");
         }
         else
         {
@@ -207,6 +212,47 @@ public sealed class HoseController : MonoBehaviour
 
         skinned.updateWhenOffscreen = true;
     }
+
+    /// <summary>
+    /// The skinned hose mesh extends beyond its last bone (Hose_31). Bakes the mesh once in the rest
+    /// pose and returns the farthest vertex distance along the last bone direction.
+    /// </summary>
+    private static float MeasureTipOverhang(SkinnedMeshRenderer skinned, Vector3 lastBone, Vector3 endDirection)
+    {
+        if (skinned == null || skinned.sharedMesh == null) return 0f;
+        Mesh baked = null;
+        try
+        {
+            baked = new Mesh();
+            skinned.BakeMesh(baked);
+            var vertices = baked.vertices;
+            if (vertices == null || vertices.Length == 0) return 0f;
+            var matrix = skinned.transform.localToWorldMatrix;
+            var maxAlong = 0f;
+            for (var i = 0; i < vertices.Length; i++)
+            {
+                var world = matrix.MultiplyPoint3x4(vertices[i]);
+                var along = Vector3.Dot(world - lastBone, endDirection);
+                if (along > maxAlong) maxAlong = along;
+            }
+            return Mathf.Clamp(maxAlong, 0f, 0.8f);
+        }
+        catch (System.Exception exception)
+        {
+            Debug.LogWarning($"[Hose] Не удалось измерить выступ шланга за последнюю кость: {exception.Message}");
+            return 0f;
+        }
+        finally
+        {
+            if (baked != null) Object.Destroy(baked);
+        }
+    }
+
+    /// <summary>Debug console: value >= 0 overrides the measured tip overhang, negative = automatic.</summary>
+    public void SetTipOverhang(float value) => tipOverhangOverride = value;
+
+    /// <summary>Current overhang of the skinned mesh past the last bone (positive = measured).</summary>
+    public float TipOverhang => tipOverhangOverride >= 0f ? tipOverhangOverride : tipOverhang;
 
     private void UpdateSnakeHose()
     {
@@ -222,6 +268,20 @@ public sealed class HoseController : MonoBehaviour
         var droop = Mathf.Min(slack * 0.45f + 0.06f, maxDroop);
         var control = (start + end) * 0.5f + Vector3.down * (droop * 2f);
 
+        // The visible hose tip sticks out past the last bone by `overhang` along the end tangent.
+        // Pull the curve end back by that amount so the tip lands on Hose_Tail instead of poking through it.
+        var overhang = tipOverhangOverride >= 0f ? tipOverhangOverride : tipOverhang;
+        var curveEnd = end;
+        if (overhang > 0.0001f)
+        {
+            var endTangent = end - control;
+            if (endTangent.sqrMagnitude > 1e-8f)
+            {
+                curveEnd = end - endTangent.normalized * Mathf.Min(overhang, distance * 0.9f);
+                control = (start + curveEnd) * 0.5f + Vector3.down * (droop * 2f);
+            }
+        }
+
         const int samples = 48;
         curvePoints.Clear();
         var lengths = new float[samples + 1];
@@ -229,7 +289,7 @@ public sealed class HoseController : MonoBehaviour
         {
             var t = i / (float)samples;
             var a = Vector3.Lerp(start, control, t);
-            var b = Vector3.Lerp(control, end, t);
+            var b = Vector3.Lerp(control, curveEnd, t);
             var point = Vector3.Lerp(a, b, t);
             curvePoints.Add(point);
             lengths[i] = i == 0 ? 0f : lengths[i - 1] + Vector3.Distance(curvePoints[i - 1], point);

@@ -14,6 +14,8 @@ public sealed class CaterpillarSpawner : MonoBehaviour
     [SerializeField] private int initialCount = 5;
     [SerializeField] private int maxAlive = 5;
     [SerializeField] private float respawnInterval = 30f;
+    [Header("Интервал респавна по сложности, с (Лёгкая / Средняя / Тяжёлая)")]
+    [SerializeField] private float[] respawnByDifficulty = { 30f, 25f, 15f };
     [SerializeField, Range(0.1f, 1.2f)] private float rimRadiusFactor = 0.75f;
     [SerializeField] private float spawnHeight = -0.02f;
 
@@ -26,8 +28,19 @@ public sealed class CaterpillarSpawner : MonoBehaviour
     private float nextSpawn;
     private bool wasRunning;
     private float angleCursor;
+    private float respawnOverride = -1f;
 
-    public float RespawnInterval => respawnInterval;
+    public float RespawnInterval
+    {
+        get
+        {
+            if (respawnOverride > 0f) return respawnOverride;
+            var game = GreenhouseGameManager.Instance;
+            if (respawnByDifficulty == null || respawnByDifficulty.Length == 0) return respawnInterval;
+            var index = Mathf.Clamp((int)(game != null ? game.Difficulty : GameDifficulty.Normal), 0, respawnByDifficulty.Length - 1);
+            return Mathf.Max(0.5f, respawnByDifficulty[index]);
+        }
+    }
     public int MaxAlive => maxAlive;
 
     public int AliveCount
@@ -84,8 +97,8 @@ public sealed class CaterpillarSpawner : MonoBehaviour
             DespawnAll();
             SpawnInitial();
             angleCursor = Random.Range(0f, 360f);
-            nextSpawn = Time.time + respawnInterval;
-            Debug.Log($"[Food] Старт раунда: {alive.Count} личинок на обруче, следующая через {respawnInterval:0} с.");
+            nextSpawn = Time.time + RespawnInterval;
+            Debug.Log($"[Food] Старт раунда: {alive.Count} личинок на обруче, следующая через {RespawnInterval:0.#} с.");
         }
         else if (!running && wasRunning)
         {
@@ -98,7 +111,7 @@ public sealed class CaterpillarSpawner : MonoBehaviour
         Prune();
         if (Time.time >= nextSpawn)
         {
-            nextSpawn = Time.time + respawnInterval;
+            nextSpawn = Time.time + RespawnInterval;
             if (alive.Count < maxAlive)
             {
                 angleCursor += 137.5f + Random.Range(-20f, 20f);
@@ -165,7 +178,7 @@ public sealed class CaterpillarSpawner : MonoBehaviour
 
     // ---- debug console hooks -------------------------------------------
 
-    public void SetRespawnInterval(float seconds) => respawnInterval = Mathf.Max(0.5f, seconds);
+    public void SetRespawnInterval(float seconds) => respawnOverride = Mathf.Max(0.5f, seconds);
     public void SetMaxAlive(int value) => maxAlive = Mathf.Max(0, value);
 
     public void SpawnNow(int count)

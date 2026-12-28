@@ -91,13 +91,13 @@ public static class GardenUtil
     }
 
     /// <summary>Скорость плавного опускания предметов на поверхность, м/с (настраивается из консоли).</summary>
-    public static float DropSpeed { get; set; } = 0.7f;
+    public static float DropSpeed { get; set; } = 1.05f;
 
     /// <summary>Ускорение при опускании, м/с² (объект начинает медленно и плавно разгоняется).</summary>
-    public static float DropAcceleration { get; set; } = 1.5f;
+    public static float DropAcceleration { get; set; } = 2.25f;
 
     /// <summary>Начальная скорость в момент отпускания, м/с.</summary>
-    public static float DropStartSpeed { get; set; } = 0.08f;
+    public static float DropStartSpeed { get; set; } = 0.12f;
 
     /// <summary>
     /// Starts lowering a kinematic object straight down onto the first non-player collider below it

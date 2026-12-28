@@ -122,10 +122,6 @@ public sealed class DesktopLocomotionController : MonoBehaviour
 
         Look(mouse);
 
-        // Debug once per second for the first 8 seconds: proves pitch/yaw/position values.
-        if (Time.frameCount % 60 == 0 && Time.timeSinceLevelLoad < 8f && headTransform != null)
-            Debug.Log($"[Desktop] yaw={yaw:0.0} pitch={pitch:0.0} rigY={transform.eulerAngles.y:0.0} headLocalX={headTransform.localEulerAngles.x:0.0}");
-
         var x = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
         var z = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);
         var input = new Vector2(x, z);

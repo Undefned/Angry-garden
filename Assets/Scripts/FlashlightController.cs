@@ -27,8 +27,8 @@ public sealed class FlashlightController : MonoBehaviour
     [SerializeField] private Color fullChargeColor = new(1f, 0.96f, 0.86f);
     [SerializeField] private Color lowChargeColor = new(1f, 0.28f, 0.12f);
 
-    [Header("Влияние на неоновый цветок, % стресса в секунду")]
-    [SerializeField] private float neonCarePerSecond = 2.5f;
+    [Header("Влияние на неоновый цветок, % стресса в секунду (Лёгкая / Средняя / Тяжёлая)")]
+    [SerializeField] private float[] neonCareByDifficulty = { 2.5f, 2.0f, 1.5f };
     [SerializeField] private float lowChargeCareFactor = 0.6f;
 
     private PlantStress neonPlant;
@@ -42,10 +42,21 @@ public sealed class FlashlightController : MonoBehaviour
     private bool wasRunning;
     private bool ready;
     private float batteryOverride; // debug console: > 0 replaces the difficulty value
+    private float neonCareOverride = -1f; // debug console: >= 0 replaces the difficulty value
 
     public bool IsOn => on;
     public float Charge => charge;
-    public float NeonCarePerSecond => neonCarePerSecond;
+    public float NeonCarePerSecond
+    {
+        get
+        {
+            if (neonCareOverride >= 0f) return neonCareOverride;
+            var game = GreenhouseGameManager.Instance;
+            if (neonCareByDifficulty == null || neonCareByDifficulty.Length == 0) return 2f;
+            var index = Mathf.Clamp((int)(game != null ? game.Difficulty : GameDifficulty.Normal), 0, neonCareByDifficulty.Length - 1);
+            return neonCareByDifficulty[index];
+        }
+    }
     public float LightAngle => lightAngle;
     public float LightRange => lightRange;
     public float LightIntensity => lightIntensity;
@@ -148,7 +159,7 @@ public sealed class FlashlightController : MonoBehaviour
             else if (neonPlant != null && neonPlant.IsGameRunning && HitsNeon())
             {
                 var factor = Mathf.Lerp(lowChargeCareFactor, 1f, charge);
-                neonPlant.ReduceStress(neonCarePerSecond * factor * Time.deltaTime);
+                neonPlant.ReduceStress(NeonCarePerSecond * factor * Time.deltaTime);
             }
         }
 
@@ -188,7 +199,7 @@ public sealed class FlashlightController : MonoBehaviour
 
     public void SetCharge(float value) => charge = Mathf.Clamp01(value);
     public void SetBatteryOverride(float seconds) => batteryOverride = Mathf.Max(0f, seconds);
-    public void SetNeonCare(float percentPerSecond) => neonCarePerSecond = Mathf.Max(0f, percentPerSecond);
+    public void SetNeonCare(float percentPerSecond) => neonCareOverride = Mathf.Max(0f, percentPerSecond);
     public void SetBeamShape(float angle, float range, float intensity)
     {
         if (angle > 0f) { lightAngle = angle; if (beam != null) beam.spotAngle = angle; }

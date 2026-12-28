@@ -18,11 +18,19 @@ public sealed class GreenhouseGameManager : MonoBehaviour
     [SerializeField] private UnityEngine.UI.Text difficultyLabel;
     [SerializeField] private float roundDuration = 300f;
 
+    [Header("Сложность: рост стресса, %/с (Лёгкая / Средняя / Тяжёлая)")]
+    [SerializeField] private float[] stressRateByDifficulty = { 0.6f, 1.1f, 1.7f };
+    [Tooltip("Во сколько раз ускоряется рост стресса к концу раунда (шторм усиливается).")]
+    [SerializeField] private float[] stressRampByDifficulty = { 1.2f, 1.3f, 1.45f };
+
     private float remaining;
     private GameDifficulty difficulty = GameDifficulty.Normal;
     private bool running;
     private bool paused;
     private int lastLoggedSecond = -1;
+    private float baseStressRate = 0.8f;
+    private float stressRamp = 1.3f;
+    private bool stressRateOverridden;
 
     public static GreenhouseGameManager Instance { get; private set; }
     public bool IsRunning => running;
@@ -30,6 +38,9 @@ public sealed class GreenhouseGameManager : MonoBehaviour
     public float RemainingSeconds => remaining;
     public float RoundDuration => roundDuration;
     public GameDifficulty Difficulty => difficulty;
+    public float BaseStressRate => baseStressRate;
+    public float StressRamp => stressRamp;
+    public float CurrentStressRate => baseStressRate * CurrentRampFactor();
 
     private void Awake()
     {
@@ -55,6 +66,8 @@ public sealed class GreenhouseGameManager : MonoBehaviour
         }
         if (!running) return;
         remaining -= Time.deltaTime;
+        // The storm builds up: stress grows faster towards the end of the round.
+        if (!stressRateOverridden) ApplyStressRate(CurrentRampFactor());
         if (timerText != null) timerText.text = FormatTime(remaining);
         var second = Mathf.CeilToInt(remaining);
         if (second != lastLoggedSecond)
@@ -82,8 +95,8 @@ public sealed class GreenhouseGameManager : MonoBehaviour
     {
         Time.timeScale = 1f;
         paused = false;
-        ApplyDifficulty();
         remaining = roundDuration;
+        ApplyDifficulty();
         lastLoggedSecond = -1;
         if (weather != null) weather.ResetWeather();
         running = true;
@@ -103,7 +116,7 @@ public sealed class GreenhouseGameManager : MonoBehaviour
         }
         if (weather != null) weather.BeginStorm(roundDuration);
         UpdatePlantStatus();
-        Debug.Log($"[GameFlow] Round started. Difficulty={difficulty}, duration={roundDuration:0}s.");
+        Debug.Log($"[GameFlow] Round started. Difficulty={difficulty}, duration={roundDuration:0}s, stressRate={baseStressRate:0.00}%/s -> {baseStressRate * stressRamp:0.00}%/s by the end (x{stressRamp:0.00}).");
     }
 
     public void RestartGame()
@@ -182,12 +195,33 @@ public sealed class GreenhouseGameManager : MonoBehaviour
         Debug.Log("[GameFlow] Developer settings closed.");
     }
 
-    /// <summary>Debug console hooks: change the round live without touching the scene.</summary>
+    /// <summary>Debug console hook: fixes the stress rate (no storm ramp) until the round is restarted.</summary>
     public void SetStressRate(float rate)
     {
+        stressRateOverridden = true;
         foreach (var plant in plants)
             if (plant != null) plant.SetStressRate(rate);
-        Debug.Log($"[DebugSettings] Stress rate = {rate:0.00}%/s.");
+        Debug.Log($"[DebugSettings] Stress rate = {rate:0.00}%/s (фиксированная, без разгона шторма).");
+    }
+
+    private float CurrentRampFactor()
+    {
+        if (roundDuration <= 0.01f) return 1f;
+        var elapsed = Mathf.Clamp01(1f - remaining / roundDuration);
+        return Mathf.Lerp(1f, stressRamp, elapsed);
+    }
+
+    private void ApplyStressRate(float multiplier)
+    {
+        var rate = baseStressRate * multiplier;
+        foreach (var plant in plants)
+            if (plant != null) plant.SetStressRate(rate);
+    }
+
+    private float PickByDifficulty(float[] values, float fallback)
+    {
+        if (values == null || values.Length == 0) return fallback;
+        return values[Mathf.Clamp((int)difficulty, 0, values.Length - 1)];
     }
 
     public void SetTimeRemaining(float seconds)
@@ -225,9 +259,10 @@ public sealed class GreenhouseGameManager : MonoBehaviour
 
     private void ApplyDifficulty()
     {
-        var rate = difficulty == GameDifficulty.Easy ? 0.45f : difficulty == GameDifficulty.Normal ? 0.8f : 1.2f;
-        foreach (var plant in plants)
-            if (plant != null) plant.SetStressRate(rate);
+        baseStressRate = PickByDifficulty(stressRateByDifficulty, 0.8f);
+        stressRamp = Mathf.Max(1f, PickByDifficulty(stressRampByDifficulty, 1.3f));
+        stressRateOverridden = false;
+        ApplyStressRate(CurrentRampFactor());
     }
 
     private static string PlantDisplayName(PlantStress plant) => plant == null ? "растение" : plant.CareType switch
