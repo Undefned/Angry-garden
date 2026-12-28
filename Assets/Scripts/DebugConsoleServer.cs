@@ -32,7 +32,7 @@ public sealed class DebugConsoleServer : MonoBehaviour
     /// <summary>Guarantees the desktop input-mode selector exists in the scene (Editor/PC dev builds).</summary>
     private static void EnsureDesktopMode()
     {
-#if UNITY_ANDROID
+#if UNITY_ANDROID && !UNITY_EDITOR
         return;
 #else
         if (DesktopInputMode.Instance != null || FindAnyObjectByType<DesktopInputMode>() != null)

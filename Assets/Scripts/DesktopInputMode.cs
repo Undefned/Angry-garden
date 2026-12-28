@@ -6,7 +6,9 @@ using UnityEngine.InputSystem;
 /// - desktopControls = true: mouse + WASD, crosshair dot, no controllers (default in Editor);
 /// - desktopControls = false: VR controller path (XR Device Simulator / headset controllers).
 /// The browser console (localhost) switches it live: /api/input?mode=desktop|vr
-/// On Quest (UNITY_ANDROID) desktop mode always stays off: real controllers only.
+/// On Quest (UNITY_ANDROID, built player) desktop mode always stays off: real controllers only.
+/// In the Editor Play mode the PC path is allowed even with the Android build target selected
+/// (Play runs on Windows; Android only matters when building the APK).
 /// </summary>
 public sealed class DesktopInputMode : MonoBehaviour
 {
@@ -20,7 +22,7 @@ public sealed class DesktopInputMode : MonoBehaviour
     private void Awake()
     {
         Instance = this;
-#if UNITY_ANDROID
+#if UNITY_ANDROID && !UNITY_EDITOR
         desktopControls = false;
 #endif
     }
@@ -38,7 +40,7 @@ public sealed class DesktopInputMode : MonoBehaviour
 
     public void SetDesktopControls(bool enabled)
     {
-#if UNITY_ANDROID
+#if UNITY_ANDROID && !UNITY_EDITOR
         if (enabled) return;
 #endif
         if (desktopControls == enabled)
@@ -52,10 +54,11 @@ public sealed class DesktopInputMode : MonoBehaviour
     {
         get
         {
-#if UNITY_ANDROID
+#if UNITY_ANDROID && !UNITY_EDITOR
             return false;
 #else
-            // Editor: always desktop unless the developer flips it via the console.
+            // Editor: desktop unless a real XR device is active (then the VR path takes over)
+            // or the developer flips the mode via the console.
             var mode = Instance != null && Instance.desktopControls;
             return mode && !UnityEngine.XR.XRSettings.isDeviceActive;
 #endif
