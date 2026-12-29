@@ -109,23 +109,44 @@ public static class GardenUtil
         if (!TryGetBounds(target, out var bounds)) return false;
 
         var origin = new Vector3(bounds.center.x, bounds.min.y + 0.05f, bounds.center.z);
-        var hits = Physics.RaycastAll(origin, Vector3.down, maxDistance, ~0, QueryTriggerInteraction.Ignore);
-        var best = float.MaxValue;
-        foreach (var hit in hits)
+        var surfaceY = float.NaN;
+
+        // Released while overlapping a collider (e.g. the flashlight was pushed into the table):
+        // a downward ray from inside that collider misses it and the object would fall through
+        // onto the floor below. Put it on top of the collider it is stuck in instead.
+        var overlaps = Physics.OverlapBox(bounds.center, bounds.extents * 0.98f, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
+        var nearestTop = float.MaxValue;
+        foreach (var overlap in overlaps)
         {
-            if (hit.collider == null) continue;
-            if (hit.collider.transform.IsChildOf(target)) continue;
-            if (hit.collider.GetComponentInParent<CharacterController>() != null) continue;
-            if (hit.collider.GetComponentInParent<Camera>() != null) continue;
-            if (hit.distance < best) best = hit.distance;
+            if (!IsSurfaceCollider(overlap, target)) continue;
+            var top = overlap.bounds.max.y;
+            // Only surfaces close above the object's center: a wall or the whole room mesh has its
+            // bounds top far away and must not teleport the object onto the roof.
+            if (top < bounds.center.y - 0.01f || top - bounds.center.y > 1.2f) continue;
+            if (top < nearestTop) nearestTop = top;
         }
-        if (best == float.MaxValue)
+        if (nearestTop < float.MaxValue)
+        {
+            surfaceY = nearestTop;
+            Debug.Log($"[Garden] '{target.name}' застрял в коллайдере — поднимаю на поверхность y={surfaceY:F2}.");
+        }
+        else
+        {
+            var hits = Physics.RaycastAll(origin, Vector3.down, maxDistance, ~0, QueryTriggerInteraction.Ignore);
+            var best = float.MaxValue;
+            foreach (var hit in hits)
+            {
+                if (!IsSurfaceCollider(hit.collider, target)) continue;
+                if (hit.distance < best) best = hit.distance;
+            }
+            if (best != float.MaxValue) surfaceY = origin.y - best;
+        }
+        if (float.IsNaN(surfaceY))
         {
             Debug.LogWarning($"[Garden] Под '{target.name}' не найдена поверхность — объект остался на месте.");
             return false;
         }
 
-        var surfaceY = origin.y - best;
         var delta = surfaceY + gap - bounds.min.y; // negative = must move down
         if (Mathf.Abs(delta) <= 0.0005f)
         {
@@ -138,6 +159,17 @@ public static class GardenUtil
         if (slow == null) slow = target.gameObject.AddComponent<SlowDrop>();
         slow.Begin(dropTarget, DropSpeed, DropAcceleration, DropStartSpeed);
         Debug.Log($"[Garden] '{target.name}' плавно опускается на поверхность y={surfaceY:F2} (сейчас низ {bounds.min.y:F2}, скорость {DropSpeed:0.00} м/с, ускорение {DropAcceleration:0.00} м/с²).");
+        return true;
+    }
+
+    /// <summary>Colliders that count as a surface: not the object itself, not the player, not triggers.</summary>
+    private static bool IsSurfaceCollider(Collider collider, Transform target)
+    {
+        if (collider == null || !collider.enabled) return false;
+        if (collider.isTrigger) return false;
+        if (collider.transform.IsChildOf(target)) return false;
+        if (collider.GetComponentInParent<CharacterController>() != null) return false;
+        if (collider.GetComponentInParent<Camera>() != null) return false;
         return true;
     }
 

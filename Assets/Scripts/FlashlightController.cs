@@ -47,6 +47,9 @@ public sealed class FlashlightController : MonoBehaviour
     private bool debugForcedOn; // debug console "flashOn": keeps the beam on even when not held
     private float nextAimLogTime;
     private bool? lastHits; // last HitsNeon result, for logging the moment the beam starts/stops hitting
+    private Vector3 homePosition;
+    private Quaternion homeRotation;
+    private bool hasHome;
 
     public bool IsOn => on;
     public float Charge => charge;
@@ -132,6 +135,9 @@ public sealed class FlashlightController : MonoBehaviour
 
         // Holdable in the VR path (XRGrabInteractable) and in the desktop path (center-ray + LMB).
         GardenUtil.DetachToRoot(transform);
+        homePosition = transform.position;
+        homeRotation = transform.rotation;
+        hasHome = true;
         GardenUtil.AddBoxColliderFromRenderers(gameObject);
         body = GardenUtil.EnsureRigidbody(gameObject, true, 0.25f); // always kinematic: no bounce, no falling through
         if (GetComponent<NoPhysicsGrab>() == null) gameObject.AddComponent<NoPhysicsGrab>();
@@ -159,9 +165,14 @@ public sealed class FlashlightController : MonoBehaviour
             on = false;
             lastHits = null;
             nextAimLogTime = 0f;
+            if (!IsHeld) ResetToHome("новый раунд");
             Debug.Log($"[Flashlight] Новый раунд: заряд 100%, ресурс {BatterySecondsNow:0} с (сложность {(game != null ? game.Difficulty.ToString() : "-")}).");
         }
         wasRunning = running;
+
+        // Never lose the flashlight forever: if it somehow fell out of the scene, bring it back home.
+        if (hasHome && !IsHeld && transform.position.y < homePosition.y - 2f)
+            ResetToHome("упал ниже сцены");
 
         if (!running)
         {
@@ -225,7 +236,18 @@ public sealed class FlashlightController : MonoBehaviour
             on = false;
             Debug.Log("[Flashlight] ВЫКЛ: фонарик отпущен.");
         }
-        GardenUtil.DropToGround(transform);
+        if (!GardenUtil.DropToGround(transform))
+            ResetToHome("не найдена поверхность под фонариком");
+    }
+
+    /// <summary>Returns the flashlight to where it lay at game launch (round start / lost in geometry).</summary>
+    public void ResetToHome(string reason = null)
+    {
+        if (!hasHome) return;
+        GardenUtil.StopDrop(gameObject);
+        transform.SetPositionAndRotation(homePosition, homeRotation);
+        if (on && !debugForcedOn) on = false;
+        Debug.Log($"[Flashlight] Возвращён на место ({reason ?? "сброс"}): {homePosition.ToString("F2")}.");
     }
 
     private void OnDestroy()

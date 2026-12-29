@@ -297,6 +297,9 @@ public sealed class DebugConsoleServer : MonoBehaviour
                 if (flash != null && TryFloat(value, out var intensity))
                     flash.SetBeamShape(-1f, -1f, intensity);
                 break;
+            case "flashHome":
+                flash?.ResetToHome("консоль");
+                break;
 
             // ---- lamp / lever ----
             case "lampOn":
